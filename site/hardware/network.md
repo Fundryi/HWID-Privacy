@@ -1,6 +1,6 @@
 ---
 title: "NIC / MAC guide chooser"
-description: "Recommended: an RTL8159 USB 10GbE adapter with this project's flasher. Otherwise choose a Windows override or your NIC. Device programming depends on the exact controller, tool and storage."
+description: "Recommended: an RTL8159 USB 10GbE adapter with this project's flasher; it also handles an RTL8156BG 2.5GbE adapter. Otherwise choose a Windows override or your NIC. Device programming depends on the exact controller, tool and storage."
 aside: false
 journey: network
 ---
@@ -9,7 +9,7 @@ journey: network
 
 # NIC / MAC guide chooser
 
-Recommended: an RTL8159 USB 10GbE adapter with this project's flasher. Otherwise choose a Windows override or your NIC. Device programming depends on the exact controller, tool and storage.
+Recommended: an RTL8159 USB 10GbE adapter with this project's flasher; it also handles an RTL8156BG 2.5GbE adapter. Otherwise choose a Windows override or your NIC. Device programming depends on the exact controller, tool and storage.
 
 - **Identify:** [Current, permanent and stored MAC](../../guides/mac-spoofing/mac-spoofing.md#current-mac-permanent-mac-and-burned-in-storage)
 - **Prepare:** [Backups and recovery checklist](../../guides/getting-started/getting-started.md#safety-checklist)
@@ -22,14 +22,16 @@ Recommended: an RTL8159 USB 10GbE adapter with this project's flasher. Otherwise
 %% hwid-journey:network
 flowchart TD
   accTitle: MAC address route
-  accDescr: Recommended: an RTL8159 USB 10GbE adapter with this project's flasher. Otherwise choose a Windows override or your NIC. Device programming depends on the exact controller, tool and storage.
+  accDescr: Recommended: an RTL8159 USB 10GbE adapter with this project's flasher; it also handles an RTL8156BG 2.5GbE adapter. Otherwise choose a Windows override or your NIC. Device programming depends on the exact controller, tool and storage.
   j_network_start(["MAC address"])
   j_network_connection{"Windows setting or adapter?"}
   j_network_internal{"Which onboard / PCIe NIC?"}
   j_network_usb{"Which USB adapter?"}
-  j_network_network_rtl8159["Best: RTL8159 10GbE\nrtl8159-flasher · DR59R11 tested"]
+  j_network_network_rtl8159["Best: RTL8159 10GbE\nrealtek-usb-flasher · DR59R11 tested"]
   class j_network_network_rtl8159 journey-procedure
   class j_network_network_rtl8159 journey-recommended
+  j_network_network_rtl8156bg["RTL8156BG 2.5GbE\nSame flasher · scripts tested"]
+  class j_network_network_rtl8156bg journey-procedure
   j_network_network_windows["Windows MAC override\nSoftware only"]
   class j_network_network_windows journey-procedure
   j_network_network_intel["Intel EEUPDATE\nExact controller · Untested"]
@@ -58,13 +60,15 @@ flowchart TD
   j_network_internal --> j_network_network_connectx3
   j_network_internal --> j_network_network_storage_limits
   j_network_usb --> j_network_network_rtl8159
+  j_network_usb --> j_network_network_rtl8156bg
   j_network_usb --> j_network_network_tplink_ue300
-  j_network_usb -->|"Realtek RTL8153 / RTL8156"| j_network_network_realtek_usb
+  j_network_usb -->|"RTL8153 / other RTL8156"| j_network_network_realtek_usb
   j_network_usb --> j_network_network_asix_original
   j_network_usb --> j_network_network_asix_ab
   j_network_usb -->|"Other / not sure"| j_network_network_storage_limits
   classDef journey-recommended stroke:#18794e,stroke-width:4px
   click j_network_network_rtl8159 href "https://hwid.idkzal.cc/guides/mac-spoofing/mac-spoofing.html#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended" "RTL8159 USB 10GbE (recommended)" _self
+  click j_network_network_rtl8156bg href "https://hwid.idkzal.cc/guides/mac-spoofing/mac-spoofing.html#realtek-rtl8156bg-25gbe" "RTL8156BG USB 2.5GbE" _self
   click j_network_network_windows href "https://hwid.idkzal.cc/guides/mac-spoofing/mac-spoofing.html#windows-networkaddress-override-software-only" "Software override" _self
   click j_network_network_intel href "https://hwid.idkzal.cc/guides/mac-spoofing/mac-spoofing.html#intel-nics" "Intel EEUPDATE" _self
   click j_network_network_realtek_pcie href "https://hwid.idkzal.cc/guides/mac-spoofing/mac-spoofing.html#realtek-nics" "Realtek PG" _self
@@ -78,7 +82,7 @@ flowchart TD
 
 ## Recommended
 
-- [RTL8159 USB 10GbE (recommended)](../../guides/mac-spoofing/mac-spoofing.md#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended) (procedure). **Verified on one Lekuo DR59R11, including a write by the app; two-step one-click change untested** This project's one-file flasher changes the stored MAC and USB serial. Backup first; switch-back is often free; eFuse space is finite.
+- [RTL8159 USB 10GbE (recommended)](../../guides/mac-spoofing/mac-spoofing.md#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended) (procedure). **Verified on Lekuo DR59R11 (two units checked), including a write by the app; two-step one-click change untested** This project's one-file flasher changes the stored MAC and USB serial. Backup first; switch-back is often free; eFuse space is finite.
   Topic names: Realtek RTL8159 USB 10GbE (Lekuo DR59R11): recommended.
 
 ## Windows and address layers
@@ -98,6 +102,8 @@ flowchart TD
 
 ## USB adapters
 
+- [RTL8156BG USB 2.5GbE](../../guides/mac-spoofing/mac-spoofing.md#realtek-rtl8156bg-25gbe) (procedure). **Every change type verified on one adapter with the reference scripts; a write by the app itself untested** The same one-file flasher. 10-character custom serial, 2 KB eFuse; other RTL8156 chips are read only.
+  Topic names: Realtek RTL8156BG USB 2.5GbE: same flasher.
 - [RTL8153 / RTL8156](../../guides/mac-spoofing/mac-spoofing.md#realtek-usb-nics-update) (research). **Named Belkin RTL8153 contributor report; not repeated here** The tool-version and OTP/eFuse limits remain explicit; do not extend the report to every RTL8156 adapter.
   Topic names: Realtek RTL8153 / RTL8156 USB adapters.
 - [TP-Link UE300](../../guides/mac-spoofing/mac-spoofing.md#tp-link-ue300--rtl8153) (research). **One report; revision and active storage unconfirmed** Record the printed revision and matched hardware before considering its cautious Realtek workflow.

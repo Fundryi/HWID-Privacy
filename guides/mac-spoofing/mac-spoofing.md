@@ -3,8 +3,8 @@
 > [!NOTE]
 > **TL;DR:** Changes the MAC address your network presents. A Windows `NetworkAddress` override is software-only and reversible; writing the controller's EEPROM, flash, OTP, or eFuse is permanent.
 > Who reads it: the local network, DHCP servers, any fingerprinting stack that enumerates adapters, and anti-cheats that log NIC identity.
-> **Recommended:** a Realtek RTL8159 USB 10GbE adapter (tested: Lekuo DR59R11) with this project's [rtl8159-flasher](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended). One exe, no driver install, changes the MAC and the USB serial.
-> **Status:** the RTL8159 flasher (including a write by the app itself) and the ConnectX-3 procedure were tested on real hardware **[C]**. The Intel, Realtek onboard, and ASIX procedures are community-tested or untested **[S]** unless marked.
+> **Recommended:** a Realtek RTL8159 USB 10GbE adapter (tested: Lekuo DR59R11) with this project's [realtek-usb-flasher](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended). One exe, no driver install, changes the MAC and the USB serial. The same exe also handles an [RTL8156BG USB 2.5GbE adapter](#realtek-rtl8156bg-25gbe).
+> **Status:** realtek-usb-flasher on the RTL8159 (including a write by the app itself), its write sequence on the RTL8156BG, and the ConnectX-3 procedure were tested on real hardware **[C]**. The Intel, Realtek onboard, and ASIX procedures are community-tested or untested **[S]** unless marked.
 > **Risk:** an eFuse or OTP write is one-time. A wrong write can break the adapter.
 > System requirements: Windows 10/11 for the Windows methods; DOS boot for Intel onboard NICs.
 
@@ -16,12 +16,13 @@ Evidence grades appear inline. See [How to read these guides](../getting-started
 
 | Category | NIC | Speed | Difficulty | Method |
 |---|---|---|---|---|
-| **Recommended** | [Realtek RTL8159 USB (Lekuo DR59R11)](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended) | 10 GbE | Easy - one exe, no driver install; MAC and USB serial | This project's rtl8159-flasher |
+| **Recommended** | [Realtek RTL8159 USB (Lekuo DR59R11)](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended) | 10 GbE | Easy - one exe, no driver install; MAC and USB serial | This project's realtek-usb-flasher |
 | **Reference** | [Current and permanent MAC addresses](#current-mac-permanent-mac-and-burned-in-storage) | N/A | Read before choosing a method | Microsoft NDIS documentation |
 | **Windows** | [Software-only override](#windows-networkaddress-override-software-only) | Any supported speed | Easy and reversible, but driver support varies | `Set-NetAdapter` / `NetworkAddress` |
 | **System** | [Intel NICs](#intel-nics) | 1 GbE | Hard - requires DOS boot, BIOS changes; may fail on some chipsets | EEUPDATE via DOS boot USB |
 | **System/PCIe** | [Realtek NICs](#realtek-nics) | 1-2.5 GbE | Medium - tools are trial-and-error; depends on chipset | eFuse Programmer |
 | **USB** | [USB NICs overview](#usb-nics) | 1-10 GbE | Depends on controller, board revision, and storage | Controller-matched vendor tool |
+| **USB** | [Realtek RTL8156BG USB](#realtek-rtl8156bg-25gbe) | 2.5 GbE | Easy - same exe as the RTL8159; MAC and USB serial | This project's realtek-usb-flasher |
 | **USB** | [Realtek USB NICs](#realtek-usb-nics-update) | 2.5 GbE | Easy - plug in, run tool, done | Realtek USB PG Tool |
 | **USB** | [TP-Link UE300](#tp-link-ue300--rtl8153) | 1 GbE | Medium - controller is known, storage implementation still must be identified | Realtek USB PG Tool |
 | **USB** | [ASIX AX88179](#asix-ax88179ab-now-too) | 1 GbE | Easy - widely available, simple tool | ASIXFlash / Captain Mac Tool |
@@ -240,19 +241,19 @@ For Realtek network adapters, you can modify the MAC address using the Realtek e
 
 ### Realtek RTL8159 10GbE (Lekuo DR59R11, recommended)
 
-**Status:** verified by this project on one Lekuo DR59R11 **[C]**: MAC change, every serial mode, and free switch-back, each checked after a replug. The app's own write is proven too: on 2026-11-10 `rtl8159-flasher.exe` switched the serial back from none to all zeros (0 bytes), and after a replug the adapter reported the zero serial. **[C]** Only the one-click two-step change is not yet tested on hardware. **[S]**
+**Status:** verified by this project on Lekuo DR59R11 hardware, two units checked **[C]**: MAC change, every serial mode, and free switch-back, each checked after a replug. The app's own write is proven too: on 2026-11-10 the app switched the serial back from none to all zeros (0 bytes), and after a replug the adapter reported the zero serial. **[C]** Only the one-click two-step change is not yet tested on hardware. **[S]**
 
 This is the top recommendation in this guide for a changeable MAC:
 
 | Why | Detail |
 |---|---|
-| Simple | One exe from this project. No driver install, no DOS boot, no programmer, no vendor tool. |
+| Simple | One exe from this project, realtek-usb-flasher. No driver install, no DOS boot, no programmer, no vendor tool. |
 | Fast | 10GbE over USB-C. Full speed needs a USB 3.2 Gen2x2 (20 Gbps) port. |
 | Two identifiers | Changes the stored MAC and the USB serial. Nothing else on the chip. |
 | Way back | Every change is a small new entry. Switching back to an earlier value is often free. **Restore original** returns to the factory values. |
 | Safe defaults | Backup first, exact bytes shown before a write, check after the write. |
 
-![rtl8159-flasher: current adapter on the left, the planned change on the right, the stored history below. Example values, not a real adapter.](./images/rtl8159-flasher.png)
+![realtek-usb-flasher: current adapter on the left, the planned change on the right, the stored history below. Example values, not a real adapter.](./images/realtek-usb-flasher.png)
 
 The left card shows what the adapter uses now. The right card shows your choice and, under **Result after replug**, exactly what changes and how many bytes it costs. A green border marks the setting on the adapter now, blue marks your choice. **History** lists every stored value and whether switching back to it is free.
 
@@ -272,12 +273,13 @@ Lekuo's own speed figures: about 9.45 Gbps on a USB 3.2 Gen2x2 port, about 7.2 G
 
 | Adapter | Expectation |
 |---|---|
-| Lekuo DR59R11 | Verified **[C]** |
+| Lekuo DR59R11 | Verified **[C]**, two units checked |
 | Other RTL8159 adapters with USB ID `0BDA:815A` | Very likely to work: same chip, same driver path, same storage. The tool checks the chip ID before anything else. **[S]** |
 | RTL8159 adapters with their own vendor USB ID | Not listed by the tool. |
 | Adapters with an extra EEPROM or SPI flash chip | Unknown. The MAC may load from that chip, so an eFuse change may not show. |
 | RTL8159 in the larger QFN100 package | Unknown. |
-| RTL8157 and older Realtek chips | Not supported. Use the [Realtek USB PG Tool](#realtek-usb-nics-update). |
+| RTL8156BG (2.5GbE) | Supported by the same tool. See [Realtek RTL8156BG 2.5GbE](#realtek-rtl8156bg-25gbe). |
+| RTL8157, other RTL8156 variants, and older Realtek chips | Not written by this tool. Use the [Realtek USB PG Tool](#realtek-usb-nics-update). |
 
 #### How the storage works
 
@@ -313,13 +315,13 @@ Do not copy these examples. Pick your own values.
 
 #### Download
 
-- **[rtl8159-flasher.exe](./usb-rtl8159/rtl8159-flasher.exe)**. One file, version 1.0.1. Provenance and hash are in `PROVENANCE.md` in the same repository folder.
+- **[realtek-usb-flasher.exe](./realtek-usb-flasher/realtek-usb-flasher.exe)**. One file, version 1.1.0, for the RTL8159 and the [RTL8156BG](#realtek-rtl8156bg-25gbe). Provenance and hash are in `PROVENANCE.md` in the same repository folder.
 
 #### Change the MAC and serial
 
-1. Plug in the adapter. Unplug any other RTL8159 adapter.
+1. Plug in the adapter. Unplug any other adapter the tool supports.
 2. Run `HWIDChecker.exe` and save the **NETWORK ADAPTERS (NIC's)** section as your baseline.
-3. Right-click `rtl8159-flasher.exe` and choose **Run as administrator**.
+3. Right-click `realtek-usb-flasher.exe` and choose **Run as administrator**.
 4. Select the adapter. The tool reads the full eFuse twice, checks that both reads match, and saves the backup file `backups\<factory MAC>.rtl8159.json`. **Open backup folder** shows it.
 5. Copy the `backups` folder somewhere outside the PC. If the backup file is missing or damaged, the tool refuses to write.
 6. Use the **Safe** tab. The first three MAC bytes (the maker part, `88:C9:B3` on the Lekuo) stay fixed. Enter the last six hex digits. The **Advanced** tab lets you change all twelve digits and warns when the maker part changes.
@@ -347,9 +349,11 @@ What this does not change:
 - Old adapter entries Windows has already stored in the registry.
 - The MAC on any other network adapter in the PC.
 
-#### Troubleshooting the RTL8159 flasher
+#### Troubleshooting realtek-usb-flasher
 
-**The adapter is not listed.** The tool lists only adapters with USB ID `0BDA:815A` that are plugged in now. Check the hardware ID in Device Manager. An adapter with its own vendor USB ID is not supported.
+**The adapter is not listed.** The tool lists only adapters with USB ID `0BDA:815A` (RTL8159) or `0BDA:8156` (RTL8156 family) that are plugged in now. Check the hardware ID in Device Manager. An adapter with its own vendor USB ID is not supported.
+
+**The tool only reads the adapter.** It shows "Not tested with this tool: it only reads this chip, writing is off." The chip is an RTL8156 variant other than the RTL8156BG, or a chip ID the tool has not been tested on. For an RTL8156 variant, use the [Realtek USB PG Tool](#realtek-usb-nics-update).
 
 **The change does not show.** Unplug the adapter and plug it back in. A driver restart does not reload the eFuse. Then check for a `NetworkAddress` override, which hides the stored MAC.
 
@@ -357,9 +361,82 @@ What this does not change:
 
 **Windows shows several "Ethernet N" adapters.** Each new USB serial, or a port change with no serial, looks like a new adapter to Windows. The old entries are stale.
 
+### Realtek RTL8156BG 2.5GbE
+
+**Status:** verified by this project on one RTL8156BG adapter on 2026-11-19 **[C]**: MAC change, free switch-back, serial change, serial follows the MAC, and no serial, each checked after a replug. These writes used this project's reference scripts, which send the same write sequence as the app. A write by the app itself on this chip is not yet tested. **[S]**
+
+This is the 2.5GbE option of [realtek-usb-flasher](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended): the same exe, steps, and checks as the RTL8159 route. The RTL8159 stays the top recommendation.
+
+#### RTL8156BG hardware
+
+| Item | Value |
+|---|---|
+| Adapter | Any USB 2.5GbE adapter built on the RTL8156BG. The brand does not matter; the tool goes by the chip. |
+| Chip | Realtek RTL8156BG (internal revision B) |
+| USB ID | `0BDA:8156` (generic Realtek ID), device revision `0x3104` on the tested unit |
+| Driver | Windows built-in Realtek driver |
+| Storage | 2 KB eFuse inside the chip. One-time programmable, append-only. About 1080 to 1100 bytes free on the tested unit, which had earlier writes by the vendor tool. |
+
+#### Which RTL8156 chips the tool writes
+
+RTL8156 chips with the generic Realtek ID all show up as `0BDA:8156`. The tool reads the chip variant before anything else.
+
+| Chip | Tool |
+|---|---|
+| RTL8156BG | Writes. Write sequence verified **[C]**; a write by the app itself is untested **[S]** |
+| Other RTL8156B variants (RTL8156BGH and others) | Reads only. Not tested, so writing is off. |
+| RTL8156 and RTL8156A | Reads only. |
+
+For a chip the tool only reads, use the [Realtek USB PG Tool](#realtek-usb-nics-update).
+
+#### Differences from the RTL8159
+
+The storage works the same way: the newest entry wins, switching back is often free, and every new entry uses space for good. See [How the storage works](#how-the-storage-works).
+
+| Item | RTL8159 | RTL8156BG |
+|---|---|---|
+| Speed | 10GbE | 2.5GbE |
+| eFuse | 4 KB, about 1250 bytes free from the factory | 2 KB, about 1080 to 1100 bytes free on the tested unit |
+| Custom serial | 15 characters, `0-9` and `A-F` | 10 characters, `0-9` and `A-F` |
+| Serial that follows the MAC | `0003` + MAC | `4013` + MAC on device revision `0x3104` |
+| Custom serial cost | 25 bytes | Up to 16 bytes, plus 4 when the serial mode changes |
+| New MAC, serial mode switch, switch-back | 4 to 9, 4, and 0 bytes | The same |
+| Backup file | `backups\<factory MAC>.rtl8159.json` | `backups\<factory MAC>.rtl8156b.json` |
+
+USB serial options on the RTL8156BG:
+
+| Option | USB serial Windows sees | Example |
+|---|---|---|
+| Follows the MAC | `4013` + MAC, changes with the MAC | `401300E04C7D2B95` for MAC `00:E0:4C:7D:2B:95` |
+| All zeros | `0000000000`, stays when the MAC changes | `0000000000` |
+| No serial | None. Windows then names the adapter by its USB port, so another port means a new adapter in Windows. | none |
+| Custom | 10 characters, `0-9` and `A-F`, fixed | `7A20C4E91B` |
+
+Do not copy these examples. Pick your own values.
+
+#### Use the tool on an RTL8156BG
+
+- Requirements: an adapter with USB ID `0BDA:8156` (`USB\VID_0BDA&PID_8156` under **Hardware Ids**), plus the [RTL8159 requirements](#requirements) for Windows, administrator rights, the tool folder, and overrides.
+- Download: the same [realtek-usb-flasher.exe](./realtek-usb-flasher/realtek-usb-flasher.exe).
+- Steps: follow [Change the MAC and serial](#change-the-mac-and-serial) and [Go back](#go-back). On the **Safe** tab the first three MAC bytes stay fixed; on the tested unit they were `00:E0:4C` (Realtek).
+- Problems: see [Troubleshooting realtek-usb-flasher](#troubleshooting-realtek-usb-flasher).
+
+> [!WARNING]
+> **Untested on hardware:** a write by the app itself on an RTL8156BG. Every change type was proven with this project's reference scripts, which use the same write sequence. Watch the review window and the result after replug. The one-click two-step change is untested on both chips. **[S]**
+
+> [!CAUTION]
+> The RTL8156BG eFuse is half the size of the RTL8159's. Every new entry uses space for good, and a backup cannot give it back.
+
+What this does not change:
+
+- The USB IDs (`0BDA:8156`), the product strings, and the chip's other settings.
+- Old adapter entries Windows has already stored in the registry.
+
 ### Realtek USB NICs (Update)
 
 **Status:** first-hand report by the named contributor Exclusion, on a Belkin USB-C-to-Ethernet adapter built on RTL8153. Not repeated by this guide's maintainer. [C] The bundled steps use PG Tool 2.0.22; the detailed report used 2.0.26.0. **[S]**
+
+For an RTL8156BG, use [realtek-usb-flasher](#realtek-rtl8156bg-25gbe) first: this project tested it. The PG Tool route below stays for the RTL8153, the other RTL8156 chips, and any chip the flasher only reads.
 
 - Realtek-based USB NICs (e.g., RTL8153/RTL8156 series) can also be permanently spoofed.
 - Use the Realtek USB PG Tool package; primary folder to use:
@@ -889,7 +966,8 @@ shutdown /r /t 0
 | Realtek RTL8125BG/BGS | Embedded OTP can replace external EEPROM; serial EEPROM and SPI flash are also supported | The same controller family can appear on boards with different storage. OTP writes are permanent. [A] |
 | Realtek RTL8153B-VB | Embedded OTP can replace external 93C46/93C56/93C66 EEPROM; the controller also has an SPI flash interface | An RTL8153 label does not tell you which interface stores the finished adapter's MAC. [A] |
 | Realtek RTL8156B(S)G | Embedded OTP can replace external 93C46/93C56/93C66 EEPROM; the controller also has an SPI flash interface | Confirm the tool's storage mode before any write. [A] |
-| Realtek RTL8159 (Lekuo DR59R11) | 4 KB on-chip eFuse, append-only; no external EEPROM or SPI flash in use on the tested unit | Newest entry wins at power-up. Zeroing newer entries restores an older one for free. Space is finite. [C] |
+| Realtek RTL8156BG (tested adapter) | 2 KB on-chip eFuse, append-only; MAC and serial load from it on the tested unit | Newest entry wins at power-up. Zeroing newer entries restores an older one for free. Space is finite. [C] |
+| Realtek RTL8159 (Lekuo DR59R11) | 4 KB on-chip eFuse, append-only; no external EEPROM or SPI flash in use on the tested units | Newest entry wins at power-up. Zeroing newer entries restores an older one for free. Space is finite. [C] |
 | TP-Link UE300 | TP-Link documents an RTL8153 controller; the public product page does not identify the board's active MAC storage | Treat storage type as unknown until the tool reads it, and keep hardware revisions separate. [A] |
 | ASIX AX88179 | Optional 93C56/93C66 serial EEPROM or embedded eFuse | EEPROM may be rewritable; eFuse is one-time programmable. [A] |
 | ASIX AX88179A | Embedded eFuse for device data and external SPI flash for firmware customization | Do not assume that changing flash also replaces data stored in eFuse. [A] |
@@ -948,7 +1026,7 @@ HWIDChecker reads the current `Win32_NetworkAdapter.MACAddress` and matches the 
 - Use its read-only query or dump function.
 - Compare the reported `NODEID` or MAC, storage mode, and remaining eFuse capacity with the pre-write record.
 
-For the [RTL8159 flasher](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended) this check is built in: after the replug it reads the adapter again and shows **Applied** or **Mismatch**. Start the tool again later to see the stored MAC, serial, and free space. **[C]**
+For [realtek-usb-flasher](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended) this check is built in: after the replug it reads the adapter again and shows **Applied** or **Mismatch**. Start the tool again later to see the stored MAC, serial, and free space. **[C]**
 
 ### 5. Cold-power persistence check
 
