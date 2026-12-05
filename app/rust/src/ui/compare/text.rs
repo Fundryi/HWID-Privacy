@@ -1,10 +1,10 @@
-//! C2b presentation of the identity engine's matches; matching stays in report::compare.
-
-use crate::report::compare::{Comparison, EntityChange, Export, FieldChange, Kind};
+use super::table::{Row, Table};
+use crate::report::compare::Kind;
 use crate::report::pad_right_utf16;
 use std::path::Path;
 
 const FIELD_ORDER: [Kind; 4] = [Kind::Changed, Kind::Removed, Kind::Added, Kind::Same];
+const CHIPS: [&str; 4] = ["Changed", "Unchanged", "Safe (not unique)", "Devices"];
 
 pub(crate) fn kind_text(kind: Kind) -> &'static str {
     match kind {
@@ -30,131 +30,138 @@ pub(super) fn position(before: &str, after: &str, kind: Kind) -> String {
     format!("{before} -> {destination}")
 }
 
-fn fields(text: &mut String, rows: &[&FieldChange], indent: &str, width: usize) {
+pub(super) fn verdict(table: &Table) -> String {
+    let counts = table.counts;
+    if !table.verdicts() {
+        "Masked exports: spoof verdict unavailable".to_owned()
+    } else if counts == [0; 2] {
+        "No identifiers found".to_owned()
+    } else {
+        format!(
+            "Spoof check: {} of {} unique IDs changed · {} unchanged",
+            counts[1],
+            counts[0] + counts[1],
+            counts[0]
+        )
+    }
+}
+
+fn status(field: &Row, verdicts: bool) -> &'static str {
+    if !verdicts {
+        kind_text(field.kind)
+    } else if field.not_unique {
+        "safe"
+    } else if field.identifier && field.kind == Kind::Same {
+        "unchanged"
+    } else {
+        kind_text(field.kind)
+    }
+}
+
+fn fields(text: &mut String, rows: &[&Row], indent: &str, width: usize, verdicts: bool) {
     for kind in FIELD_ORDER {
         for field in rows.iter().filter(|f| f.kind == kind) {
-            let value = match (&field.before, &field.after) {
-                (Some(before), Some(after)) if kind == Kind::Changed => {
-                    format!("{before}  ->  {after}")
-                }
-                (_, Some(value)) | (Some(value), _) => value.clone(),
-                _ => String::new(),
+            let value = if kind == Kind::Changed {
+                format!("{}  ->  {}", field.before, field.after)
+            } else if field.after.is_empty() {
+                field.before.clone()
+            } else {
+                field.after.clone()
             };
             text.push_str(&format!(
-                "{indent}{:8}{}{value}\r\n",
-                kind_text(kind),
+                "{indent}{:10}{}{value}\r\n",
+                status(field, verdicts),
                 pad_right_utf16(&field.label, width)
             ));
         }
     }
 }
 
-pub(super) fn format(
-    result: &mut Comparison,
-    before: &Export,
-    after: &Export,
+pub(super) fn export(
+    table: &Table,
     before_path: &Path,
     after_path: &Path,
-) {
-    let mut text = format!(
-        "Before: {}\r\nAfter:  {}\r\n\r\n",
+    mask: &dyn Fn(String) -> String,
+) -> String {
+    let showing = if table.all {
+        "All".to_owned()
+    } else {
+        CHIPS
+            .iter()
+            .zip(table.filters)
+            .filter(|(_, on)| *on)
+            .map(|(chip, _)| *chip)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let head = format!(
+        "Before: {}\r\nAfter:  {}\r\nShowing: {}\r\n",
         before_path.display(),
-        after_path.display()
+        after_path.display(),
+        if showing.is_empty() { "None" } else { &showing },
     );
-    if let Some(warning) = &result.warning {
-        text.push_str(warning);
-        text.push_str("\r\n\r\n");
-    }
-    let mut counts = [0usize; 4];
-    for field in result.entities.iter().flat_map(|e| &e.fields) {
-        if let Some(index) = FIELD_ORDER.iter().position(|kind| *kind == field.kind) {
-            counts[index] += 1;
-        }
-    }
-    let moved = result
-        .entities
-        .iter()
-        .filter(|e| e.kind == Kind::Moved)
-        .count();
-    result.summary = format!(
-        "Changed {} · Moved {moved} · Added {} · Removed {} · Same {}",
-        counts[0], counts[2], counts[1], counts[3]
-    );
+    format!(
+        "{}{}\r\n{}",
+        mask(head),
+        table.shared_list,
+        mask(rows(table, &showing))
+    )
+}
 
-    let mut remaining = result.entities.as_slice();
-    while let Some(first) = remaining.first() {
-        let end = remaining
-            .iter()
-            .position(|e| e.section != first.section)
-            .unwrap_or(remaining.len());
-        let (section, rest) = remaining.split_at(end);
-        remaining = rest;
-        let rows: Vec<_> = section.iter().flat_map(|e| &e.fields).collect();
-        if rows.is_empty() {
-            continue;
-        }
-        text.push_str(&first.section);
+fn rows(table: &Table, showing: &str) -> String {
+    let mut text = verdict(table);
+    if table.verdicts() {
+        text.push_str(" (whole comparison)");
+    }
+    text.push_str("\r\n");
+    if let Some(notice) = table.notice() {
+        text.push_str(notice);
         text.push_str("\r\n");
-        if section.iter().all(|e| e.kind == Kind::Same) {
-            text.push_str(&format!(
-                "  same     {} values, none changed\r\n\r\n",
-                rows.len()
-            ));
-            continue;
-        }
-        let label_width = rows
+    }
+    text.push_str("\r\n");
+    if showing.is_empty() {
+        text.push_str("No filter selected.\r\n");
+        return text;
+    }
+    let selected = table.selected();
+    if selected.is_empty() {
+        text.push_str("No rows match the selected filters.\r\n");
+        return text;
+    }
+    let verdicts = table.verdicts();
+    for section in selected {
+        text.push_str(section.section);
+        text.push_str("\r\n");
+        let label_width = section
+            .devices
             .iter()
+            .flat_map(|(_, _, rows)| rows)
             .map(|f| f.label.encode_utf16().count())
             .max()
             .unwrap_or(0)
             + 2;
-        let mut flat = Vec::new();
-        let mut devices: Vec<(&EntityChange, String, &str)> = Vec::new();
-        for entity in section {
-            let left = before.device(&entity.section, entity.before_position);
-            let right = after.device(&entity.section, entity.after_position);
-            if entity.is_header || (left.is_none() && right.is_none()) {
-                flat.extend(entity.fields.iter());
-            } else {
-                let (old, old_name) = left.unwrap_or_default();
-                let (new, new_name) = right.unwrap_or_default();
-                devices.push((
-                    entity,
-                    position(old, new, entity.kind),
-                    if right.is_some() { new_name } else { old_name },
-                ));
-            }
-        }
-        fields(&mut text, &flat, "  ", label_width);
-        let position_width = devices
+        let position_width = section
+            .devices
             .iter()
-            .map(|(_, p, _)| p.encode_utf16().count())
+            .filter(|(device, _, _)| !device.flat)
+            .map(|(_, heading, _)| heading.encode_utf16().count())
             .max()
             .unwrap_or(0)
             + 2;
-        for (entity, heading, name) in devices {
-            let heading = pad_right_utf16(&heading, position_width);
-            if entity.kind == Kind::Same {
-                text.push_str(&format!(
-                    "  same    {heading}{} values, none changed\r\n",
-                    entity.fields.len()
-                ));
+        for (device, heading, rows) in &section.devices {
+            if device.flat {
+                fields(&mut text, rows, "  ", label_width, verdicts);
                 continue;
             }
             text.push_str(&format!(
-                "  {:8}{heading}{name}\r\n",
-                kind_text(entity.kind)
+                "  {:10}{}{}\r\n",
+                kind_text(device.kind),
+                pad_right_utf16(heading, position_width),
+                device.label
             ));
-            if entity.kind != Kind::Moved || entity.fields.iter().any(|f| f.kind != Kind::Same) {
-                fields(
-                    &mut text,
-                    &entity.fields.iter().collect::<Vec<_>>(),
-                    "    ",
-                    label_width,
-                );
-            }
+            fields(&mut text, rows, "    ", label_width, verdicts);
         }
         text.push_str("\r\n");
     }
-    result.text = text;
+    text
 }

@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "updated": "2026-12-05",
+  "usb": [
+    {
+      "vid": "1462",
+      "pid": "7D86",
+      "rev": "0001",
+      "serial": "7D8622120205",
+      "device": "MSI Mystic Light controller (MS-7D86)",
+      "sources": [
+        "https://bbs.archlinux.org/viewtopic.php?id=296961",
+        "https://pastebin.com/raw/zQ079LFp"
+      ]
+    },
+    {
+      "vid": "1462",
+      "pid": "7C56",
+      "rev": "0001",
+      "serial": "A02021090806",
+      "device": "MSI Mystic Light controller (MS-7C56)",
+      "sources": [
+        "https://bbs.archlinux.org/viewtopic.php?id=308346",
+        "https://pastebin.com/raw/eHMe9eiV"
+      ]
+    },
+    {
+      "vid": "1462",
+      "pid": "7D25",
+      "rev": "0001",
+      "serial": "A02021081203",
+      "device": "MSI Mystic Light controller (7D25)",
+      "sources": [
+        "https://forum.manjaro.org/t/manjaro-has-severe-graphical-glitches-or-doesnt-boot/137121",
+        "https://forums.developer.nvidia.com/uploads/short-url/qnv7wHlBCsnstHzVyFGe7RAiWKv.txt"
+      ]
+    },
+    {
+      "vid": "1462",
+      "pid": "7E06",
+      "serial": "7E0624101707",
+      "device": "MSI Mystic Light controller (7E06)",
+      "sources": [
+        "https://bugs.launchpad.net/ubuntu/+source/linux/+bug/2169837/+attachment/6006799/+files/CurrentDmesg.txt",
+        "https://www.bleepingcomputer.com/forums/t/810126/need-help-with-monitors-going-black-on-new-windows-11-pc/page-2"
+      ],
+      "notes": "Only one sighting shows a revision, so the entry has no REV and never proves a Container ID."
+    },
+    {
+      "vid": "0951",
+      "pid": "1718",
+      "rev": "4100",
+      "serial": "000000000001",
+      "device": "Kingston HyperX Cloud II Wireless",
+      "sources": [
+        "https://github.com/LennardKittner/HyperHeadset/issues/8"
+      ],
+      "notes": "A second unit reports USB\\VID_0951&PID_1718&REV_4100 with the same serial (first-hand Windows read)."
+    },
+    {
+      "vid": "0BDA",
+      "pid": "0129",
+      "rev": "3960",
+      "serial": "20100201396000000",
+      "device": "Realtek RTS5129 card reader (USB2.0-CRW)",
+      "sources": [
+        "https://pastebin.com/raw/Mpu4JYpj",
+        "https://forum.ubuntuusers.de/topic/kein-sound-ueber-hdmi-7"
+      ]
+    },
+    {
+      "vid": "0BDA",
+      "pid": "0139",
+      "rev": "3960",
+      "serial": "20100201396000000",
+      "device": "Realtek RTS5139 card reader (USB2.0-CRW)",
+      "sources": [
+        "https://bbs.archlinux.org/viewtopic.php?id=291931",
+        "https://github.com/bohnelang/Linux_on_MSI_WinBox_DC111"
+      ]
+    },
+    {
+      "vid": "152D",
+      "pid": "0578",
+      "rev": "0100",
+      "serial": "0123456789ABCDEF",
+      "device": "JMicron JMS567/JMS578 SATA bridge",
+      "sources": [
+        "https://netlog.jpn.org/r271-635/upload3/20170503-jms578-log.txt",
+        "https://discussion.fedoraproject.org/t/removed-fedora-41-ssd-in-external-case-wont-mount/140252/1.md"
+      ]
+    },
+    {
+      "vid": "10C4",
+      "pid": "EA60",
+      "rev": "0100",
+      "serial": "0001",
+      "device": "Silicon Labs CP2102 USB-to-UART bridge (vendor default)",
+      "sources": [
+        "https://silabs.com/documents/public/data-sheets/CP2102-9.pdf",
+        "https://cdn.sparkfun.com/assets/c/7/7/b/f/cp2102.pdf"
+      ],
+      "notes": "Datasheet default serial. CP2109 has a factory-unique serial; only the exact value 0001 is listed."
+    }
+  ],
+  "disk": [
+    {
+      "device": "NVMe namespace with the dummy EUI-64 0000000000000001",
+      "values": [
+        { "label": "Serial", "value": "0000_0000_0000_0001." },
+        { "label": "NVMe Namespace EUI-64", "value": "0000000000000001" },
+        { "label": "UniqueId (IOCTL) decoded", "value": "eui.0000000000000001" },
+        { "label": "UniqueId (WMI) decoded", "value": "eui.0000000000000001" },
+        { "label": "UniqueId (IOCTL)", "value": "65:75:69:2E:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:31" },
+        { "label": "UniqueId (WMI)", "value": "65:75:69:2E:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:31" }
+      ],
+      "sources": [
+        "https://learn.microsoft.com/en-us/answers/questions/4029939/windows-11-pro-for-workstions-storage-space-pool-g",
+        "https://github.com/harvester/harvester/issues/6224"
+      ],
+      "notes": "Linux marks the Maxio MAP1202 (1E4B:1202) with NVME_QUIRK_BOGUS_NID. The 40-character form 0000_0000_0000_0001_<OUI and unit> is unique and is not listed."
+    }
+  ]
+}

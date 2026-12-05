@@ -65,8 +65,14 @@ struct Group {
 struct Device {
     group: Group,
     section: usize,
+    heading: String,
     fields: Vec<Row>,
     show_all: bool,
+}
+
+pub(super) struct Selected<'a> {
+    pub section: &'a str,
+    pub devices: Vec<(&'a Row, &'a str, Vec<&'a Row>)>,
 }
 
 /// Shared form/list state for the compare table, including stable row identities.
@@ -80,6 +86,7 @@ pub struct Table {
     pub(crate) counts: [usize; 2],
     pub(crate) extras: [usize; 4],
     pub(crate) filters: [bool; 4],
+    pub(crate) shared_list: String,
 }
 
 impl Table {
@@ -95,6 +102,10 @@ impl Table {
         self.notice.is_none()
     }
 
+    pub(super) fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
     pub(super) fn new(result: &Comparison, before: &Export, after: &Export) -> Self {
         let mut table = Self {
             rows: Vec::new(),
@@ -105,6 +116,7 @@ impl Table {
             counts: [0; 2],
             extras: [0; 4],
             filters: [true, true, false, false],
+            shared_list: result.shared_list.clone(),
         };
         for entity in &result.entities {
             if table
@@ -128,7 +140,8 @@ impl Table {
                 RowId::Device(index),
                 if right.is_some() { new_name } else { old_name }.to_owned(),
             );
-            row.position = text::position(old, new, entity.kind);
+            let heading = text::position(old, new, entity.kind);
+            row.position = heading.clone();
             if entity.kind == Kind::Moved {
                 row.position = format!(
                     "moved {} → {}",
@@ -138,12 +151,7 @@ impl Table {
             }
             row.kind = entity.kind;
             row.flat = entity.is_header || (left.is_none() && right.is_none());
-            row.line = format!(
-                "{}  {}  {}",
-                text::kind_text(row.kind),
-                text::position(old, new, entity.kind),
-                row.label
-            );
+            row.line = format!("{}  {}  {}", text::kind_text(row.kind), heading, row.label);
             let fields: Vec<_> = entity
                 .fields
                 .iter()
@@ -156,12 +164,14 @@ impl Table {
                     field.identifier = f.identifier;
                     field.not_unique = f.not_unique();
                     field.generic = [
-                        f.before
-                            .as_deref()
-                            .is_some_and(crate::report::compare::generic_value),
-                        f.after
-                            .as_deref()
-                            .is_some_and(crate::report::compare::generic_value),
+                        f.known_shared[0]
+                            || f.before
+                                .as_deref()
+                                .is_some_and(crate::report::compare::generic_value),
+                        f.known_shared[1]
+                            || f.after
+                                .as_deref()
+                                .is_some_and(crate::report::compare::generic_value),
                     ];
                     field.flat = row.flat;
                     field.line = format!(
@@ -213,6 +223,7 @@ impl Table {
             table.devices.push(Device {
                 group: Group { row, open: None },
                 section,
+                heading,
                 fields,
                 show_all: false,
             });
@@ -240,6 +251,7 @@ impl Table {
             device.group.row.label = mask(&device.group.row.label);
             device.group.row.line = mask(&device.group.row.line);
             device.group.row.position = mask(&device.group.row.position);
+            device.heading = mask(&device.heading);
             for field in &mut device.fields {
                 field.before = mask(&field.before);
                 field.after = mask(&field.after);
@@ -307,17 +319,7 @@ impl Table {
                         if !self.includes(device, field) {
                             continue;
                         }
-                        if !self.all
-                            && !device.show_all
-                            && !(self.filters[3]
-                                && matches!(
-                                    device.group.row.kind,
-                                    Kind::Added | Kind::Removed | Kind::Moved
-                                ))
-                            && !field.not_unique
-                            && !field.identifier
-                            && field.kind == Kind::Same
-                        {
+                        if !device.show_all && self.folded(device, field) {
                             hidden += 1;
                         } else {
                             self.rows.push(field.clone());
@@ -334,6 +336,48 @@ impl Table {
                 }
             }
         }
+    }
+
+    fn folded(&self, device: &Device, field: &Row) -> bool {
+        !self.all
+            && !(self.filters[3]
+                && matches!(
+                    device.group.row.kind,
+                    Kind::Added | Kind::Removed | Kind::Moved
+                ))
+            && !field.not_unique
+            && !field.identifier
+            && field.kind == Kind::Same
+    }
+
+    pub(super) fn selected(&self) -> Vec<Selected<'_>> {
+        let mut selected = Vec::new();
+        for (section_index, section) in self.sections.iter().enumerate() {
+            let mut devices = Vec::new();
+            for flat in [true, false] {
+                for device in self
+                    .devices
+                    .iter()
+                    .filter(|d| d.section == section_index && d.group.row.flat == flat)
+                {
+                    let fields: Vec<_> = device
+                        .fields
+                        .iter()
+                        .filter(|f| self.includes(device, f) && !self.folded(device, f))
+                        .collect();
+                    if !fields.is_empty() {
+                        devices.push((&device.group.row, device.heading.as_str(), fields));
+                    }
+                }
+            }
+            if !devices.is_empty() {
+                selected.push(Selected {
+                    section: &section.row.label,
+                    devices,
+                });
+            }
+        }
+        selected
     }
 
     fn includes(&self, device: &Device, field: &Row) -> bool {

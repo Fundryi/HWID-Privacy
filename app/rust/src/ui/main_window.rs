@@ -95,6 +95,8 @@ struct State {
     mask: Cell<bool>,
     loading: Cell<bool>,
     comparing: Cell<Option<u16>>,
+    startup_pending: Cell<bool>,
+    manual_update: Cell<bool>,
 }
 
 enum Msg {
@@ -209,9 +211,9 @@ fn post(form: &Form, msg: Msg) {
 fn on_msg(form: &Form, state: &State, msg: Msg) {
     match msg {
         Msg::Startup(load) => {
+            state.startup_pending.set(true);
             spawn_load(form, state, load, false);
             show_pending_update_error();
-            start_update_check(form, state);
         }
         Msg::Progress { load, index } => {
             if load == state.load.get() {
@@ -307,13 +309,34 @@ fn compare_buttons(form: &Form, state: &State) {
 }
 
 // Step 2c owns these two hooks; the trunk never checks on start.
-fn start_update_check(form: &Form, state: &State) {
+fn startup_jobs_due(state: &State, refresh: bool) -> bool {
+    !refresh && state.startup_pending.replace(false)
+}
+
+fn start_startup_jobs(form: &Form, state: &State) {
     if state.settings.borrow().check_updates_on_start() {
-        update_progress::check_on_start(*form, UPDATES);
+        if !state.manual_update.get() {
+            update_progress::check_on_start(*form, UPDATES);
+        }
+        crate::shared_list::start_background();
     }
 }
 
-fn on_updates(form: &Form, _state: &State) {
+fn paint_now(form: &Form) {
+    use windows::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_UPDATENOW, RedrawWindow};
+    // SAFETY: Synchronously paints the pending update region of our own live window.
+    unsafe {
+        let _ = RedrawWindow(
+            Some(form.hwnd()),
+            None,
+            None,
+            RDW_UPDATENOW | RDW_ALLCHILDREN,
+        );
+    }
+}
+
+fn on_updates(form: &Form, state: &State) {
+    state.manual_update.set(true);
     let button = form.control(UPDATES).unwrap_or_default();
     if let Some(downloaded) = update_progress::take_startup_update(*form) {
         form.set_button_fore(UPDATES, None);
@@ -467,6 +490,10 @@ fn finish_load(form: &Form, state: &State, refresh: bool, result: Result<Vec<Sec
             }
             set_loading(form, false);
             show_section(form, state, state.active.get());
+            if startup_jobs_due(state, refresh) {
+                paint_now(form);
+                start_startup_jobs(form, state);
+            }
         }
         Err(error) => {
             // C# parity: SectionedViewForm.cs:599-603; the bodies stay `Loading...`.
@@ -3079,5 +3106,20 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
         bmps_to_png();
         let report: String = results.iter().map(|l| format!("{l}\n")).collect();
         std::fs::write(Path::new(GOLDEN).join("live-results.txt"), report).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod startup_jobs {
+    use super::*;
+
+    #[test]
+    fn only_the_accepted_startup_load_starts_the_jobs_once() {
+        let state = State::default();
+        assert!(!startup_jobs_due(&state, false));
+        state.startup_pending.set(true);
+        assert!(!startup_jobs_due(&state, true));
+        assert!(startup_jobs_due(&state, false));
+        assert!(!startup_jobs_due(&state, false));
     }
 }

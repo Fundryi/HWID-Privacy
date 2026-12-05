@@ -8,10 +8,10 @@ use super::layout::{Anchor, FlowDir, Node, Pad, Size, Track};
 use super::msgbox::{self, Buttons, Icon};
 use super::theme;
 use super::window::{self, Event, FindKey, Form, FormSpec, WindowSize};
-use crate::report::compare::{self, Comparison, ReadError};
+use crate::report::compare::{self, ReadError};
 use crate::report::{self, Section};
 use crate::win;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, TryRecvError};
@@ -30,12 +30,12 @@ const UNCHANGED: u16 = 10;
 const SAFE: u16 = 11;
 const DEVICES: u16 = 12;
 const SAVE: u16 = 13;
+const SHARED_LIST: u16 = 14;
 const LEGEND: u16 = 20;
 const FILTERS: [u16; 4] = [CHANGED, UNCHANGED, SAFE, DEVICES];
 const TITLE: &str = "Compare Exports";
 
 struct Collected {
-    comparison: Comparison,
     ids: Vec<String>,
     table: table::Table,
 }
@@ -71,12 +71,6 @@ pub(crate) fn show_with(
     masked: impl Fn() -> bool,
 ) {
     let live = current.is_some();
-    let current = current.map(|sections| {
-        let mut export = compare::from_sections(&sections, false);
-        // A live snapshot always contains the original provider values, even X-like IDs.
-        export.masked = false;
-        export
-    });
     let folder = match std::env::current_exe() {
         Ok(exe) => exe.parent().unwrap_or(Path::new(".")).to_path_buf(),
         Err(error) => {
@@ -121,22 +115,12 @@ pub(crate) fn show_with(
     }
     busy(false);
     match result {
-        Some(Ok(Collected {
-            comparison: mut result,
-            ids,
-            mut table,
-        })) => {
-            if masked() {
+        Some(Ok(Collected { ids, mut table })) => {
+            let mask = masked().then(|| {
                 table.mask(&ids);
-                // ponytail: text exports carry no IDs, so text-only before-values stay visible.
-                result.text = report::masked(&Section {
-                    body: result.text,
-                    ids,
-                    ..Section::default()
-                })
-                .body;
-            }
-            if let Err(error) = show_result(form.hwnd(), &before, &after, result, table, live) {
+                ids
+            });
+            if let Err(error) = show_result(form.hwnd(), &before, &after, mask, table, live) {
                 window::show_error(msgbox::active_window(), &error.to_string(), "Compare Error");
             }
         }
@@ -162,7 +146,7 @@ fn collect(
     form: &Form,
     before: PathBuf,
     after: PathBuf,
-    current: Option<compare::Export>,
+    current: Option<Vec<Section>>,
 ) -> Option<Result<Collected, ReadError>> {
     let poster = form.poster()?;
     let (tx, rx) = mpsc::channel();
@@ -170,11 +154,18 @@ fn collect(
         .name("compare exports".to_owned())
         .spawn(move || {
             let result = win::catch_panic(|| {
-                let left = compare::read(&before)?;
+                let list = crate::shared_list::snapshot();
+                let current = current.map(|sections| {
+                    let mut export = compare::from_sections_with(&sections, false, &list);
+                    // A live snapshot always contains the original provider values, even X-like IDs.
+                    export.masked = false;
+                    export
+                });
+                let left = compare::read_with(&before, &list)?;
                 let live = current.is_some();
                 let right = match current {
                     Some(export) => export,
-                    None => compare::read(&after)?,
+                    None => compare::read_with(&after, &list)?,
                 };
                 if right.is_empty() {
                     return Err(ReadError::Empty(format!(
@@ -198,14 +189,9 @@ fn collect(
                     )));
                 }
                 let ids = left.ids().iter().chain(right.ids()).cloned().collect();
-                let mut result = compare::compare(&left, &right, &before, &after);
-                text::format(&mut result, &left, &right, &before, &after);
+                let result = compare::compare_with(&left, &right, &before, &after, &list);
                 let table = table::Table::new(&result, &left, &right);
-                Ok(Collected {
-                    comparison: result,
-                    ids,
-                    table,
-                })
+                Ok(Collected { ids, table })
             })
             .unwrap_or_else(|error| Err(ReadError::Read(error)));
             if tx.send(result).is_ok() {
@@ -240,7 +226,7 @@ fn show_result(
     owner: HWND,
     before: &Path,
     after: &Path,
-    result: Comparison,
+    mask: Option<Vec<String>>,
     table: table::Table,
     live: bool,
 ) -> win::Result<()> {
@@ -249,12 +235,41 @@ fn show_result(
     if live {
         spec.title = "Compare with Current".to_owned();
     }
+    let (before, after) = (before.to_path_buf(), after.to_path_buf());
+    let export = move |table: &table::Table| {
+        text::export(table, &before, &after, &|text| match &mask {
+            Some(ids) => {
+                report::masked(&Section {
+                    body: text,
+                    ids: ids.clone(),
+                    ..Section::default()
+                })
+                .body
+            }
+            None => text,
+        })
+    };
+    let last_dpi = Cell::new(0);
     window::run_modal(owner, spec, nodes, move |form, event| {
-        handle(form, event, &result.text, &table)
+        match &event {
+            Event::Created => {
+                form.relayout();
+                place_shared_list(form, form.client_size(), &last_dpi);
+                form.relayout();
+            }
+            Event::Resize { client, .. } => place_shared_list(form, *client, &last_dpi),
+            _ => {}
+        }
+        handle(form, event, &export, &table)
     })
 }
 
-fn handle(form: &Form, event: Event, text: &str, table: &RefCell<table::Table>) -> bool {
+fn handle(
+    form: &Form,
+    event: Event,
+    export: &dyn Fn(&table::Table) -> String,
+    table: &RefCell<table::Table>,
+) -> bool {
     match event {
         Event::Created => {
             sync_filters(form, &table.borrow());
@@ -276,9 +291,10 @@ fn handle(form: &Form, event: Event, text: &str, table: &RefCell<table::Table>) 
             }
             form.table_refresh(TEXT);
         }
-        Event::Click(COPY) => controls::copy_text(form.hwnd(), text),
+        Event::Click(COPY) => controls::copy_text(form.hwnd(), &export(&table.borrow())),
         Event::Click(SAVE) => {
-            if let Err(error) = save(form.hwnd(), text) {
+            let text = export(&table.borrow());
+            if let Err(error) = save(form.hwnd(), &text) {
                 window::show_error(form.hwnd(), &error.to_string(), "Save Compare Error");
             }
         }
@@ -287,6 +303,43 @@ fn handle(form: &Form, event: Event, text: &str, table: &RefCell<table::Table>) 
         _ => {}
     }
     true
+}
+
+fn place_shared_list(form: &Form, client: Size, last_dpi: &Cell<u32>) {
+    let dpi = form.dpi();
+    let last = last_dpi.replace(dpi);
+    let rescale = |v: i32| {
+        if last == 0 || last == dpi {
+            v
+        } else {
+            (i64::from(v) * i64::from(dpi) / i64::from(last)) as i32
+        }
+    };
+    let width =
+        client.w - form.scale(theme::CONTENT_PADDING.l) - form.scale(theme::CONTENT_PADDING.r)
+            + form.scale(theme::COMPARE_LEGEND_GAP);
+    form.with_tree(|t| {
+        let mut x = 0;
+        for id in (0..4).map(|i| LEGEND + i) {
+            let Some(item) = t.find(id) else {
+                return;
+            };
+            let w = rescale(item.bounds.w) + item.margin.horizontal();
+            if x > 0 && x + w > width {
+                x = 0;
+            }
+            x += w;
+        }
+        let Some(label) = t.find_mut(SHARED_LIST) else {
+            return;
+        };
+        let w = rescale(label.bounds.w) + label.margin.r;
+        label.margin.l = if label.bounds.w > 0 && x + w <= width {
+            width - x - w
+        } else {
+            0
+        };
+    });
 }
 
 fn sync_filters(form: &Form, table: &table::Table) {
@@ -410,24 +463,14 @@ fn parts(before: &Path, after: &Path, table: Rc<RefCell<table::Table>>) -> (Form
     let model = table.borrow();
     let counts = model.counts;
     let extras = model.extras;
-    let verdict_text = if !model.verdicts() {
-        "Masked exports: spoof verdict unavailable".to_owned()
-    } else if counts == [0; 2] {
-        "No identifiers found".to_owned()
-    } else {
-        format!(
-            "Spoof check: {} of {} unique IDs changed · {} unchanged",
-            counts[1],
-            counts[0] + counts[1],
-            counts[0]
-        )
-    };
+    let verdict_text = text::verdict(&model);
     let mut verdict = LabelSpec::new(&verdict_text, theme::BUTTON_FONT, theme::TEXT);
     verdict.compare = Some(controls::CompareLabel::Verdict(counts, model.verdicts()));
     let verdict = Node::leaf(SUMMARY, Ctl::Label(verdict))
         .fill()
         .margin(theme::NO_PAD)
         .cell(0, 2);
+    let shared_list = model.shared_list.clone();
     let captions = [
         (
             CHANGED,
@@ -507,7 +550,7 @@ fn parts(before: &Path, after: &Path, table: Rc<RefCell<table::Table>>) -> (Form
         .fill()
         .margin(theme::NO_PAD)
         .cell(0, 1);
-    let legend = [
+    let mut legend: Vec<Node> = [
         ("changed ID: spoof worked", theme::SUCCESS, false),
         ("unchanged unique ID: still the same", theme::DANGER, false),
         (
@@ -534,6 +577,25 @@ fn parts(before: &Path, after: &Path, table: Rc<RefCell<table::Table>>) -> (Form
             })
     })
     .collect();
+    legend.push(
+        Node::leaf(
+            SHARED_LIST,
+            Ctl::Label(LabelSpec::new(
+                &shared_list,
+                theme::SMALL_FONT,
+                theme::FAINT,
+            )),
+        )
+        .auto_size()
+        .min(Size {
+            w: 0,
+            h: theme::COMPARE_ROW_HEIGHT,
+        })
+        .margin(Pad {
+            r: theme::COMPARE_LEGEND_GAP,
+            ..theme::NO_PAD
+        }),
+    );
     let legend = Node::flow(FlowDir::LeftToRight, true, legend)
         .fill()
         .auto_size()

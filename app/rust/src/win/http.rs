@@ -30,8 +30,8 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(100);
 // Far above any HWIDChecker.exe build; bounds retained memory for a hostile reply.
 pub(crate) const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
 
-fn too_large() -> Error {
-    Error::msg("Download size", format!("exceeds {MAX_DOWNLOAD} bytes"))
+fn too_large(max: u64) -> Error {
+    Error::msg("Download size", format!("exceeds {max} bytes"))
 }
 
 struct Internet(*mut c_void);
@@ -350,6 +350,16 @@ pub(crate) fn download_with_timeout(
     progress: &mut dyn FnMut(u64, Option<u64>),
     budget: Duration,
 ) -> Result<Download> {
+    download_capped(url, cancel, progress, budget, MAX_DOWNLOAD)
+}
+
+pub(crate) fn download_capped(
+    url: &str,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+    budget: Duration,
+    max: u64,
+) -> Result<Download> {
     if url.contains('\0') || url.encode_utf16().count() > 32767 {
         return Err(Error::msg("WinHttpCrackUrl", "invalid URL length or NUL"));
     }
@@ -484,8 +494,8 @@ pub(crate) fn download_with_timeout(
         return Err(Error::msg("HTTP GET", format!("HTTP status {code}")));
     }
     let content_length = content_length(&request)?;
-    if content_length.is_some_and(|n| n > MAX_DOWNLOAD) {
-        return Err(too_large());
+    if content_length.is_some_and(|n| n > max) {
+        return Err(too_large(max));
     }
     let mut bytes = Vec::new();
     let mut size = 0_u64;
@@ -507,8 +517,8 @@ pub(crate) fn download_with_timeout(
         if count == 0 {
             break;
         }
-        if size + count as u64 > MAX_DOWNLOAD {
-            return Err(too_large());
+        if size + count as u64 > max {
+            return Err(too_large(max));
         }
         bytes
             .try_reserve(count as usize)

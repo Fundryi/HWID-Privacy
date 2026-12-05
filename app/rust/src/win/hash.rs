@@ -11,9 +11,9 @@ use windows::{
         Foundation::{NTSTATUS, RtlNtStatusToDosError},
         Security::Cryptography::{
             BCRYPT_ALG_HANDLE, BCRYPT_HASH_HANDLE, BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS,
-            BCRYPT_SHA256_ALGORITHM, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptCloseAlgorithmProvider,
-            BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash, BCryptGenRandom, BCryptHashData,
-            BCryptOpenAlgorithmProvider,
+            BCRYPT_SHA1_ALGORITHM, BCRYPT_SHA256_ALGORITHM, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            BCryptCloseAlgorithmProvider, BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash,
+            BCryptGenRandom, BCryptHashData, BCryptOpenAlgorithmProvider,
         },
         System::Diagnostics::Debug::{
             FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS, FormatMessageW,
@@ -41,13 +41,13 @@ struct Hash {
 }
 
 impl Hash {
-    fn new() -> Result<Self> {
+    fn new(name: PCWSTR) -> Result<Self> {
         let mut handle = BCRYPT_ALG_HANDLE::default();
         // SAFETY: handle is writable; the algorithm name is a static NUL-terminated string.
         status("BCryptOpenAlgorithmProvider", unsafe {
             BCryptOpenAlgorithmProvider(
                 &mut handle,
-                BCRYPT_SHA256_ALGORITHM,
+                name,
                 PCWSTR::null(),
                 BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS(0),
             )
@@ -72,14 +72,18 @@ impl Hash {
         })
     }
 
-    fn finish(self) -> Result<String> {
-        let mut digest = [0_u8; 32];
-        // SAFETY: SHA-256 always produces 32 bytes; digest is writable for that length.
+    fn digest<const N: usize>(self) -> Result<[u8; N]> {
+        let mut digest = [0_u8; N];
+        // SAFETY: Callers pass the opened algorithm's digest length; digest is writable for it.
         status("BCryptFinishHash", unsafe {
             BCryptFinishHash(self.handle, &mut digest, 0)
         })?;
+        Ok(digest)
+    }
+
+    fn finish(self) -> Result<String> {
         // C# parity: Services/AutoUpdateService.cs:102,119 (lower-case hexadecimal).
-        Ok(hex(&digest))
+        Ok(hex(&self.digest::<32>()?))
     }
 }
 
@@ -146,7 +150,7 @@ pub fn sha256_file(file: &File) -> Result<String> {
     reader
         .seek(SeekFrom::Start(0))
         .map_err(|e| io_error("Seek update file", e))?;
-    let hash = Hash::new()?;
+    let hash = Hash::new(BCRYPT_SHA256_ALGORITHM)?;
     let mut buffer = [0_u8; 8192];
     loop {
         let count = reader
@@ -168,9 +172,15 @@ pub fn sha256(path: &Path) -> Result<String> {
 
 /// Computes SHA-256 for bytes already in memory, without a second implementation.
 pub(crate) fn sha256_bytes(bytes: &[u8]) -> Result<String> {
-    let hash = Hash::new()?;
+    let hash = Hash::new(BCRYPT_SHA256_ALGORITHM)?;
     hash.add(bytes)?;
     hash.finish()
+}
+
+pub(crate) fn sha1_bytes(bytes: &[u8]) -> Result<[u8; 20]> {
+    let hash = Hash::new(BCRYPT_SHA1_ALGORITHM)?;
+    hash.add(bytes)?;
+    hash.digest()
 }
 
 /// Generates an unpredictable name component with the Windows system RNG.
@@ -461,6 +471,10 @@ mod tests {
         assert_eq!(
             sha256_bytes(b"abc").expect("CNG"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            hex(&sha1_bytes(b"abc").expect("CNG")),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
         );
     }
 }

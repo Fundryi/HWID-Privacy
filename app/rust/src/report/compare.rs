@@ -4,6 +4,9 @@ use super::{eq_ignore_case, pad_right_utf16};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::{Arc, LazyLock};
+
+pub(crate) mod shared;
 
 /// Comparison retains its wider not-unique rule, independent of display and masking.
 pub(crate) fn generic_value(value: &str) -> bool {
@@ -64,6 +67,14 @@ struct Entity {
     heading: String,
     rows: Vec<(String, String)>,
     ids: Vec<String>,
+    shared: Vec<Proof>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Proof {
+    Shared,
+    Open,
+    Blocked,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +94,10 @@ struct JsonSection {
 
 /// Reads text exports or the C3 JSON format; metadata and identifier lists are not diff keys.
 pub fn read(path: &Path) -> Result<Export, ReadError> {
+    read_with(path, &SharedList::built_in())
+}
+
+pub fn read_with(path: &Path, list: &SharedList) -> Result<Export, ReadError> {
     if path.file_name().is_some_and(|name| {
         name.to_string_lossy()
             .to_ascii_lowercase()
@@ -98,7 +113,7 @@ pub fn read(path: &Path) -> Result<Export, ReadError> {
     let json = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
-    let mut export = parse(text, json).map_err(|error| read_error(path, &error))?;
+    let mut export = parse_with(text, json, list).map_err(|error| read_error(path, &error))?;
     export.masked |= path.file_stem().is_some_and(|stem| {
         stem.to_string_lossy()
             .to_ascii_uppercase()
@@ -119,13 +134,23 @@ fn read_error(path: &Path, error: &dyn std::fmt::Display) -> ReadError {
     ReadError::Read(format!("Error reading {}: {error}", path.display()))
 }
 
+#[cfg(test)]
 fn parse(text: &str, json: bool) -> Result<Export, serde_json::Error> {
+    parse_with(text, json, &SharedList::built_in())
+}
+
+fn parse_with(text: &str, json: bool, list: &SharedList) -> Result<Export, serde_json::Error> {
     let mut export = Export::default();
     if json {
         let data: JsonExport = serde_json::from_str(text)?;
         export.masked = data.masked;
         for section in data.sections {
-            export.push(&section.title, &section.lines.join("\n"), &section.ids);
+            export.push(
+                &section.title,
+                &section.lines.join("\n"),
+                &section.ids,
+                list,
+            );
         }
     } else {
         // Diagnostics can be renamed in a picker. Their format is not a
@@ -144,7 +169,7 @@ fn parse(text: &str, json: bool) -> Result<Export, serde_json::Error> {
                 .and_then(|line| line.strip_suffix(" ====="))
             {
                 if let Some(title) = current {
-                    export.push(title, &body, &[]);
+                    export.push(title, &body, &[], list);
                     body.clear();
                 }
                 current = Some(title);
@@ -154,7 +179,7 @@ fn parse(text: &str, json: bool) -> Result<Export, serde_json::Error> {
             }
         }
         if let Some(title) = current {
-            export.push(title, &body, &[]);
+            export.push(title, &body, &[], list);
         }
     }
     Ok(export)
@@ -191,7 +216,7 @@ impl Export {
         Some((&entity.heading, name))
     }
 
-    fn push(&mut self, title: &str, body: &str, ids: &[String]) {
+    fn push(&mut self, title: &str, body: &str, ids: &[String], list: &SharedList) {
         if RETIRED_SECTIONS
             .iter()
             .any(|retired| eq_ignore_case(title, retired))
@@ -199,7 +224,7 @@ impl Export {
             return;
         }
         self.ids.extend_from_slice(ids);
-        let section = split_section(title, body, ids);
+        let section = split_section(title, body, ids, list);
         if let Some(existing) = self
             .sections
             .iter_mut()
@@ -207,6 +232,7 @@ impl Export {
         {
             existing.entities.extend(section.entities);
             existing.header.rows.extend(section.header.rows);
+            existing.header.shared.extend(section.header.shared);
             existing.blocked |= section.blocked;
         } else {
             self.sections.push(section);
@@ -217,6 +243,10 @@ impl Export {
 /// Builds the file-comparison model from live, unmasked provider sections.
 /// When requested, masks a copy using the same ID list as the export command.
 pub fn from_sections(sections: &[super::Section], masked: bool) -> Export {
+    from_sections_with(sections, masked, &SharedList::built_in())
+}
+
+pub fn from_sections_with(sections: &[super::Section], masked: bool, list: &SharedList) -> Export {
     let mut export = Export {
         masked,
         ..Export::default()
@@ -229,7 +259,7 @@ pub fn from_sections(sections: &[super::Section], masked: bool) -> Export {
         } else {
             section
         };
-        export.push(section.title, &section.body, &section.ids);
+        export.push(section.title, &section.body, &section.ids, list);
     }
     export
 }
@@ -246,7 +276,7 @@ fn gpu_prefix(line: &str) -> Option<(&str, &str)> {
     (end > 0).then(|| (&line[..4 + end], rest[end..].trim_start()))
 }
 
-fn split_section(title: &str, body: &str, ids: &[String]) -> Section {
+fn split_section(title: &str, body: &str, ids: &[String], list: &SharedList) -> Section {
     let mut section = Section {
         title: title.to_owned(),
         entities: Vec::new(),
@@ -432,13 +462,10 @@ fn split_section(title: &str, body: &str, ids: &[String]) -> Section {
             }
             continue;
         }
-        if gpu_prefix(&current.name).is_some() && raw.starts_with("└── ") {
-            current.rows.push(("Model".into(), line.to_owned()));
-        } else if gpu_prefix(&current.name).is_some()
-            && !line.contains(": ")
-            && line.starts_with("PCI\\")
-        {
+        if gpu_prefix(&current.name).is_some() && pnp_instance_path(line) {
             current.rows.push(("Instance ID".into(), line.to_owned()));
+        } else if gpu_prefix(&current.name).is_some() && raw.starts_with("└── ") {
+            current.rows.push(("Model".into(), line.to_owned()));
         } else {
             add_fields(&mut current, line);
         }
@@ -470,7 +497,9 @@ fn split_section(title: &str, body: &str, ids: &[String]) -> Section {
             .filter(|id| entity.rows.iter().any(|(_, value)| value == *id))
             .cloned()
             .collect();
+        entity.shared = known_shared(title, entity, list.list.as_deref());
     }
+    section.header.shared = known_shared(title, &section.header, list.list.as_deref());
     section
 }
 
@@ -492,6 +521,253 @@ fn add_fields(entity: &mut Entity, line: &str) {
             }
         }
     }
+}
+
+fn built_in_list() -> Option<Arc<shared::List>> {
+    static LIST: LazyLock<Option<Arc<shared::List>>> =
+        LazyLock::new(|| shared::List::parse(shared::EMBEDDED).ok().map(Arc::new));
+    LIST.clone()
+}
+
+#[derive(Clone, Debug)]
+pub struct SharedList {
+    list: Option<Arc<shared::List>>,
+    source: String,
+}
+
+impl SharedList {
+    pub fn built_in() -> Self {
+        let list = built_in_list();
+        let source = match &list {
+            Some(list) => format!("Shared list: built-in ({})", list.updated),
+            None => "Shared list: unavailable".to_owned(),
+        };
+        Self { list, source }
+    }
+
+    pub(crate) fn online(list: Arc<shared::List>) -> Self {
+        Self {
+            source: format!("Shared list: online ({})", list.updated),
+            list: Some(list),
+        }
+    }
+
+    pub(crate) fn built_in_updated() -> Option<String> {
+        built_in_list().map(|list| list.updated.clone())
+    }
+
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+}
+
+fn pnp_instance_path(line: &str) -> bool {
+    let parts: Vec<_> = line.split('\\').collect();
+    parts.len() >= 3
+        && parts.iter().all(|part| !part.is_empty())
+        && parts[0]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !line.chars().any(char::is_whitespace)
+}
+
+fn known_shared(title: &str, entity: &Entity, list: Option<&shared::List>) -> Vec<Proof> {
+    let rows = &entity.rows;
+    let has = |label: &str| rows.iter().any(|(l, _)| l == label);
+    let verdict = |shared: bool, open: bool| match (shared, open) {
+        (true, _) => Proof::Shared,
+        (false, true) => Proof::Open,
+        (false, false) => Proof::Blocked,
+    };
+    match title.to_ascii_uppercase().as_str() {
+        "DISK DRIVES" => {
+            let entries = list.map_or(&[][..], |list| list.disk.as_slice());
+            rows.iter()
+                .map(|(label, value)| {
+                    verdict(
+                        entries
+                            .iter()
+                            .any(|entry| disk_value_shared(entry, rows, label, value)),
+                        false,
+                    )
+                })
+                .collect()
+        }
+        "USB DEVICES" => {
+            let proof = usb_proof(entity, list);
+            let hardware = has("Hardware ID");
+            rows.iter()
+                .map(|(label, value)| {
+                    let shared = proof.as_ref().is_some_and(|(serial, container)| {
+                        matches!(label.as_str(), "Serial" | "Serial (device)") && value == serial
+                            || label == "Container ID"
+                                && container
+                                    .as_deref()
+                                    .is_some_and(|container| eq_ignore_case(value, container))
+                    });
+                    let open = label == "Container ID"
+                        && !hardware
+                        && !has("Serial")
+                        && single_row(entity, "Container ID").is_some();
+                    verdict(shared, open)
+                })
+                .collect()
+        }
+        "ARP INFO/CACHE" => rows
+            .iter()
+            .map(|(label, value)| verdict(label == "MAC" && group_mac(value), false))
+            .collect(),
+        _ => vec![Proof::Blocked; rows.len()],
+    }
+}
+
+fn disk_value_shared(
+    entry: &shared::DiskEntry,
+    rows: &[(String, String)],
+    label: &str,
+    value: &str,
+) -> bool {
+    let listed = |label: &str, value: &str| {
+        entry
+            .values
+            .iter()
+            .any(|listed| listed.label == label && listed.value == value)
+    };
+    if !listed(label, value) {
+        return false;
+    }
+    if !matches!(label, "UniqueId (IOCTL)" | "UniqueId (WMI)") {
+        return true;
+    }
+    let decoded = format!("{label} decoded");
+    let siblings: Vec<_> = rows
+        .iter()
+        .filter(|(l, _)| *l == decoded)
+        .map(|(_, v)| v.as_str())
+        .collect();
+    !siblings.is_empty() && siblings.iter().all(|sibling| listed(&decoded, sibling))
+}
+
+fn single_row<'a>(entity: &'a Entity, label: &str) -> Option<Option<&'a str>> {
+    let mut values = entity
+        .rows
+        .iter()
+        .filter(|(l, _)| l == label)
+        .map(|(_, value)| value.as_str());
+    let Some(first) = values.next() else {
+        return Some(None);
+    };
+    let differs = |value: &str| {
+        if label == "Container ID" {
+            !eq_ignore_case(value, first)
+        } else {
+            value != first
+        }
+    };
+    (!values.any(differs)).then_some(Some(first))
+}
+
+fn usb_proof(entity: &Entity, list: Option<&shared::List>) -> Option<(String, Option<String>)> {
+    let serial = single_row(entity, "Serial")??;
+    let hardware_id = single_row(entity, "Hardware ID")?;
+    let container = single_row(entity, "Container ID")?;
+    let list = list?;
+    let listed = |entry: &&shared::UsbEntry| entry.serial == serial;
+    if let Some(hardware_id) = hardware_id {
+        let (vid, pid, rev) = usb_hardware_id(hardware_id)?;
+        let entry = list.usb.iter().filter(listed).find(|entry| {
+            entry.vid == vid && entry.pid == pid && entry.rev.as_deref().is_none_or(|r| r == rev)
+        })?;
+        let container = match &entry.rev {
+            Some(rev) => Some(usb_container_id(
+                &entry.vid,
+                &entry.pid,
+                rev,
+                &entry.serial,
+            )?),
+            None => None,
+        };
+        return Some((entry.serial.clone(), container));
+    }
+    let container = container?;
+    list.usb.iter().filter(listed).find_map(|entry| {
+        let hash = usb_container_id(&entry.vid, &entry.pid, entry.rev.as_deref()?, &entry.serial)?;
+        eq_ignore_case(&hash, container).then(|| (entry.serial.clone(), Some(hash)))
+    })
+}
+
+fn usb_hardware_id(value: &str) -> Option<(&str, &str, &str)> {
+    let rest = value.strip_prefix("USB\\VID_")?;
+    let (vid, rest) = rest.split_at_checked(4)?;
+    let rest = rest.strip_prefix("&PID_")?;
+    let (pid, rest) = rest.split_at_checked(4)?;
+    let rev = rest.strip_prefix("&REV_")?;
+    [vid, pid, rev]
+        .iter()
+        .all(|part| {
+            part.len() == 4
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+        })
+        .then_some((vid, pid, rev))
+}
+
+fn usb_container_id(vid: &str, pid: &str, rev: &str, serial: &str) -> Option<String> {
+    let mut input = vec![
+        0x46, 0xFD, 0x06, 0x4B, 0x4E, 0xC8, 0x64, 0x46, 0x9C, 0x65, 0x0C, 0x86, 0xD9, 0x04, 0x7A,
+        0x0C,
+    ];
+    let text = format!(
+        "{}{}{}{serial}",
+        vid.to_ascii_uppercase(),
+        pid.to_ascii_uppercase(),
+        rev.to_ascii_uppercase()
+    );
+    input.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    let mut b = crate::win::hash::sha1_bytes(&input).ok()?;
+    b[7] = (b[7] & 0x0F) | 0x50;
+    b[8] = (b[8] & 0x3F) | 0x80;
+    Some(format!(
+        "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+        u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+        u16::from_le_bytes([b[4], b[5]]),
+        u16::from_le_bytes([b[6], b[7]]),
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    ))
+}
+
+fn group_mac(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let Some(&separator) = bytes.get(2) else {
+        return false;
+    };
+    if bytes.len() != 17 || !matches!(separator, b':' | b'-') {
+        return false;
+    }
+    let mut octets = [0u8; 6];
+    for (index, octet) in octets.iter_mut().enumerate() {
+        let start = index * 3;
+        if !bytes[start..start + 2].iter().all(u8::is_ascii_hexdigit)
+            || index < 5 && bytes[start + 2] != separator
+        {
+            return false;
+        }
+        let Ok(parsed) = u8::from_str_radix(&value[start..start + 2], 16) else {
+            return false;
+        };
+        *octet = parsed;
+    }
+    octets.iter().all(|&b| b == 0xFF)
+        || octets[..3] == [0x01, 0x00, 0x5E] && octets[3] < 0x80
+        || octets[..2] == [0x33, 0x33]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -521,6 +797,7 @@ pub struct Comparison {
     pub text: String,
     pub entities: Vec<EntityChange>,
     pub warning: Option<String>,
+    pub shared_list: String,
 }
 
 /// One device (or section header), with zero-based positions and independent field kinds.
@@ -544,6 +821,7 @@ pub struct FieldChange {
     pub kind: Kind,
     /// A paired identifier field; generic pairs carry a neutral verdict.
     pub identifier: bool,
+    pub known_shared: [bool; 2],
 }
 
 impl FieldChange {
@@ -551,8 +829,14 @@ impl FieldChange {
     pub(crate) fn not_unique(&self) -> bool {
         (self.identifier || identifier_label(&self.label))
             && (self.before.is_some() || self.after.is_some())
-            && self.before.as_deref().is_none_or(generic_value)
-            && self.after.as_deref().is_none_or(generic_value)
+            && self
+                .before
+                .as_deref()
+                .is_none_or(|value| self.known_shared[0] || generic_value(value))
+            && self
+                .after
+                .as_deref()
+                .is_none_or(|value| self.known_shared[1] || generic_value(value))
     }
 }
 
@@ -578,14 +862,15 @@ fn identifier_label(label: &str) -> bool {
         || label.contains("asset tag")
         || label == "sku"
         || label.ends_with(" sku")
-        || label == "board part number"
         || label.starts_with("oem string (")
 }
 
 fn identity_weight(label: &str) -> u32 {
     let label = label.to_ascii_lowercase();
     let label = label.strip_suffix(" (smbios)").unwrap_or(&label);
-    if label.contains("serial")
+    if neutral_storage_id(label) {
+        0
+    } else if label.contains("serial")
         || label.starts_with("mac") && !label.starts_with("machine")
         || label.contains(" mac")
         || label == "pdi"
@@ -628,6 +913,14 @@ fn identity_weight(label: &str) -> u32 {
     }
 }
 
+fn neutral_storage_id(label: &str) -> bool {
+    let label = label.to_ascii_lowercase();
+    label.starts_with("storage id (")
+        && [", relative port,", ", port group,", ", logical unit group,"]
+            .iter()
+            .any(|kind| label.contains(kind))
+}
+
 fn score(before: &Entity, after: &Entity) -> u32 {
     if before.family != after.family {
         return 0;
@@ -635,12 +928,21 @@ fn score(before: &Entity, after: &Entity) -> u32 {
     // Count each evidence category once: duplicate source labels/model aliases must
     // not outweigh a unit serial, nor let a model alone cross the threshold.
     let mut weights = BTreeSet::new();
-    for (label, value) in &before.rows {
-        if usable(value) && after.rows.iter().any(|(l, v)| l == label && v == value) {
+    let shared = |entity: &Entity, i: usize| entity.shared.get(i) == Some(&Proof::Shared);
+    for (i, (label, value)) in before.rows.iter().enumerate() {
+        if usable(value)
+            && !shared(before, i)
+            && after
+                .rows
+                .iter()
+                .enumerate()
+                .any(|(j, (l, v))| l == label && v == value && !shared(after, j))
+        {
             let weight = identity_weight(label);
             let weight = if weight == 0
                 && before.ids.contains(value)
                 && after.ids.contains(value)
+                && !neutral_storage_id(label)
                 && !matches!(
                     label.as_str(),
                     "Device ID" | "DeviceLocator" | "Drive" | "ProcessorId"
@@ -761,8 +1063,9 @@ fn match_entities(before: &Section, after: &Section) -> Vec<Option<usize>> {
 }
 
 fn fields(before: Option<&Entity>, after: Option<&Entity>) -> Vec<FieldChange> {
-    let before_ids = before.map_or(&[][..], |e| e.ids.as_slice());
-    let after_ids = after.map_or(&[][..], |e| e.ids.as_slice());
+    let before_shared = before.map_or(&[][..], |e| e.shared.as_slice());
+    let after_shared = after.map_or(&[][..], |e| e.shared.as_slice());
+    let proof = |flags: &[Proof], i: usize| flags.get(i).copied().unwrap_or(Proof::Blocked);
     let before = before.map_or(&[][..], |e| e.rows.as_slice());
     let after = after.map_or(&[][..], |e| e.rows.as_slice());
     let mut used = vec![false; after.len()];
@@ -786,7 +1089,7 @@ fn fields(before: Option<&Entity>, after: Option<&Entity>) -> Vec<FieldChange> {
                 .enumerate()
                 .position(|(j, (l, _))| !used[j] && l == label)
         });
-        let (kind, other) = if let Some(j) = j {
+        let (kind, other, after_proof) = if let Some(j) = j {
             used[j] = true;
             (
                 if value == &after[j].1 {
@@ -795,17 +1098,22 @@ fn fields(before: Option<&Entity>, after: Option<&Entity>) -> Vec<FieldChange> {
                     Kind::Changed
                 },
                 Some(after[j].1.clone()),
+                proof(after_shared, j),
             )
         } else {
-            (Kind::Removed, None)
+            (Kind::Removed, None, Proof::Blocked)
+        };
+        let before_proof = proof(before_shared, i);
+        let covered = |own: Proof, other: Proof| {
+            own == Proof::Shared
+                || kind == Kind::Same && own == Proof::Open && other == Proof::Shared
         };
         result.push(FieldChange {
-            identifier: other.as_ref().is_some_and(|other| {
-                label != "ProcessorId"
-                    && (identifier_label(label)
-                        || before_ids.contains(value)
-                        || after_ids.contains(other))
-            }),
+            identifier: other.is_some() && label != "ProcessorId" && identifier_label(label),
+            known_shared: [
+                covered(before_proof, after_proof),
+                covered(after_proof, before_proof),
+            ],
             label: label.clone(),
             before: Some(value.clone()),
             after: other,
@@ -820,6 +1128,7 @@ fn fields(before: Option<&Entity>, after: Option<&Entity>) -> Vec<FieldChange> {
                 after: Some(value.clone()),
                 kind: Kind::Added,
                 identifier: false,
+                known_shared: [false, proof(after_shared, j) == Proof::Shared],
             });
         }
     }
@@ -859,6 +1168,22 @@ pub fn compare(
     before_path: &Path,
     after_path: &Path,
 ) -> Comparison {
+    compare_with(
+        before,
+        after,
+        before_path,
+        after_path,
+        &SharedList::built_in(),
+    )
+}
+
+pub fn compare_with(
+    before: &Export,
+    after: &Export,
+    before_path: &Path,
+    after_path: &Path,
+    list: &SharedList,
+) -> Comparison {
     let mut text = format!(
         "Before: {}\r\nAfter:  {}\r\n\r\n",
         before_path.display(),
@@ -877,6 +1202,7 @@ pub fn compare(
             text,
             entities,
             warning: Some(warning),
+            shared_list: list.source.clone(),
         };
     } else if before.masked {
         Some("Both inputs are masked. Hidden identifiers cannot establish identity or prove equality.".to_owned())
@@ -1006,6 +1332,7 @@ pub fn compare(
         text,
         entities,
         warning,
+        shared_list: list.source.clone(),
     }
 }
 

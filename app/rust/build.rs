@@ -2,8 +2,14 @@
 #[allow(dead_code)] // Matcher data is consumed by the runtime engine, not the resource build.
 #[path = "src/win/anticheat/database.rs"]
 mod anticheat_database;
+#[path = "src/report/compare/shared.rs"]
+mod shared_ids;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo::rerun-if-changed={}", shared_ids::SOURCE_PATH);
+    println!("cargo::rerun-if-changed=src/report/compare/shared.rs");
+    shared_ids::List::parse(shared_ids::EMBEDDED)
+        .map_err(|error| format!("shared ID list: {error}"))?;
     println!(
         "cargo::rerun-if-changed={}",
         anticheat_database::SOURCE_PATH
