@@ -300,7 +300,7 @@ Every other byte stays unchanged, including the 32-bit numeric EDID serial, the 
 - An ASUS ROG Swift PG27AQDP with firmware MCM107.
 - The monitor's USB-B upstream cable connected to the PC.
 - Windows x64 and an administrator account.
-- Time with the monitor kept powered the whole time: the first **Verify** takes longer because it saves your originals (about three rounds of 5 to 10 minutes). After that, **Verify** takes 5 to 10 minutes and a change or revert 15 to 25 minutes.
+- Time with the monitor kept powered the whole time: the first **Verify** takes about 20 to 25 minutes in two rounds because it saves your originals. After that, **Verify** takes about 5 minutes and a change or revert about 15 minutes.
 - A writable folder for the tool, such as a folder on your desktop. The tool keeps its data in a `pg27-data` folder next to the exe. Use one folder per monitor.
 - A place outside the PC to keep your original records, such as a USB stick or cloud storage.
 
@@ -316,11 +316,11 @@ Every other byte stays unchanged, including the 32-bit numeric EDID serial, the 
 4. Click **Verify**. The tool reads both records. On the first Verify it saves your own original records, write-once, in `pg27-data\originals` next to the exe. The app shows the exact path.
 5. Copy the `originals` folder somewhere safe outside the PC. **Revert** needs it.
 6. Enter the last four characters of the new serial. The tool fills in the `S8LMRS01` prefix, so `4726` becomes `S8LMRS014726`. Do not copy this example. **Edit full serial (risk mode)** lets you type all 12 characters; the tool warns when a serial does not match the factory format (`S8LMRS` followed by six digits).
-7. Click **Spoof**. Nothing is written yet. The **Confirm serial write** window opens and lists every byte that will change in both records.
+7. Click **Spoof**. Nothing is written yet. The **Confirm serial write** window opens and lists every byte that will change in both records. Before each write, the tool checks the record on the monitor again and stops if it differs.
 8. Read the list. Click **Confirm and write both records** to write, or **Cancel (no EEPROM write)** to stop.
 9. Do not touch the monitor, the cable, or the power until the tool finishes. Watch the screen during the write.
 10. The tool reads both pages back, checks them, and restores write protection. Wait for the final message.
-11. Unplug the monitor's power for 10 seconds, then plug it back in.
+11. Unplug the monitor's power for 10 seconds, then plug it back in. The tool's **PC sees** line shows the serial Windows reads from the monitor and reports when it shows the new serial.
 12. Run HWIDChecker on each input, HDMI and DisplayPort. **Serial Number** must show the new serial on both. Windows lists the monitor as a new device the first time.
 
 ### Revert to the original serial

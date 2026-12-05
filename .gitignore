@@ -39,3 +39,6 @@ app/rust/target/
 app/rust/golden/*
 !app/rust/golden/README.md
 !app/rust/scripts/*.ps1
+
+# pg27aqdp-serial runtime data: the user's own monitor records and logs
+pg27-data/

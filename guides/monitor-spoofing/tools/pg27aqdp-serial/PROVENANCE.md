@@ -3,7 +3,7 @@
 This is this project's own tool, not a mirror of a third-party download. It was built by this project for the [monitor guide](../../monitor-spoofing.md#option-4-firmware-tool-for-the-asus-pg27aqdp).
 
 - Name: `pg27aqdp-serial.exe`
-- Version: 0.1.0 (public build, contains no data from any specific monitor)
+- Version: 0.2.0 (public build, contains no data from any specific monitor)
 - Platform: Windows x64. The executable requests administrator rights.
 - Purpose: change or revert the serial an ASUS ROG Swift PG27AQDP with MCM107 firmware stores in its identity record and its EDID serial descriptor, through the monitor's own update interface.
 - Supported: ASUS ROG Swift PG27AQDP, firmware MCM107 only. The tool refuses units its checks reject.
@@ -26,4 +26,4 @@ At run time these files are extracted to the `pg27-data` folder next to the exe 
 
 | File | Bytes | SHA-256 |
 |---|---:|---|
-| `pg27aqdp-serial.exe` | 6,489,600 | `4717adf0f0971f32b1808c8736adb651532c796491db6feeb78a70244aaf7377` |
+| `pg27aqdp-serial.exe` | 6,517,248 | `b900c3050d25bc919c62b475ae15ae1d1ae1c30eac591927b969eee2c30148a0` |
