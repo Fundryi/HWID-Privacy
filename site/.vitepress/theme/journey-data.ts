@@ -330,7 +330,7 @@ export const journeys: ComponentJourney[] = [
       question('internal', 'Which onboard / PCIe NIC?'),
       question('usb', 'Which USB adapter?'),
       recommendedLeaf('network-rtl8159', 'Best: RTL8159 10GbE', 'realtek-usb-flasher · DR59R11 tested'),
-      leaf('network-rtl8156bg', 'RTL8156BG 2.5GbE', 'Same flasher · scripts tested'),
+      leaf('network-rtl8156bg', 'RTL8156BG 2.5GbE', 'Same flasher · hardware tested'),
       leaf('network-windows', 'Windows MAC override', 'Software only'),
       leaf('network-intel', 'Intel EEUPDATE', 'Exact controller · Untested'),
       leaf('network-realtek-pcie', 'Realtek PG', 'Exact CFG · Untested'),
@@ -362,7 +362,7 @@ export const journeys: ComponentJourney[] = [
     destinations: [
       auxiliary('layers', 'Address layers', guideHref('network', 'identify'), 'background', 'Current, permanent and stored addresses are separate views'),
       topic('network-rtl8159', 'RTL8159 USB 10GbE (recommended)', 'procedure', 'Verified on Lekuo DR59R11 (two units checked), including a write by the app; two-step one-click change untested', "This project's one-file flasher changes the stored MAC and USB serial. Backup first; switch-back is often free; eFuse space is finite."),
-      topic('network-rtl8156bg', 'RTL8156BG USB 2.5GbE', 'procedure', 'Every change type verified on one adapter with the reference scripts; a write by the app itself untested', 'The same one-file flasher. 10-character custom serial, 2 KB eFuse; other RTL8156 chips are read only.'),
+      topic('network-rtl8156bg', 'RTL8156BG USB 2.5GbE', 'procedure', 'Every change type verified on one adapter, including a write by the app', 'The same one-file flasher. 10-character custom serial, 2 KB eFuse; other RTL8156 chips are read only.'),
       topic('network-windows', 'Software override', 'procedure', 'Documented Windows mechanism; driver support varies', 'Changes the current address without rewriting NIC storage; applying it restarts the adapter.'),
       topic('network-intel', 'Intel EEUPDATE', 'procedure', 'General programming procedure untested', 'Exact controller, utility version, locks and backup caveats apply.'),
       topic('network-realtek-pcie', 'Realtek PG', 'procedure', 'General workflow untested; exact silicon / configuration required', 'RTL8125-family configuration does not establish RTL8126 support.'),

@@ -4,7 +4,7 @@
 > **TL;DR:** Changes the MAC address your network presents. A Windows `NetworkAddress` override is software-only and reversible; writing the controller's EEPROM, flash, OTP, or eFuse is permanent.
 > Who reads it: the local network, DHCP servers, any fingerprinting stack that enumerates adapters, and anti-cheats that log NIC identity.
 > **Recommended:** a Realtek RTL8159 USB 10GbE adapter (tested: Lekuo DR59R11) with this project's [realtek-usb-flasher](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended). One exe, no driver install, changes the MAC and the USB serial. The same exe also handles an [RTL8156BG USB 2.5GbE adapter](#realtek-rtl8156bg-25gbe).
-> **Status:** realtek-usb-flasher on the RTL8159 (including a write by the app itself), its write sequence on the RTL8156BG, and the ConnectX-3 procedure were tested on real hardware **[C]**. The Intel, Realtek onboard, and ASIX procedures are community-tested or untested **[S]** unless marked.
+> **Status:** realtek-usb-flasher on the RTL8159 and the RTL8156BG (including a write by the app itself on each), and the ConnectX-3 procedure were tested on real hardware **[C]**. The Intel, Realtek onboard, and ASIX procedures are community-tested or untested **[S]** unless marked.
 > **Risk:** an eFuse or OTP write is one-time. A wrong write can break the adapter.
 > System requirements: Windows 10/11 for the Windows methods; DOS boot for Intel onboard NICs.
 
@@ -363,7 +363,7 @@ What this does not change:
 
 ### Realtek RTL8156BG 2.5GbE
 
-**Status:** verified by this project on one RTL8156BG adapter on 2026-11-19 **[C]**: MAC change, free switch-back, serial change, serial follows the MAC, and no serial, each checked after a replug. These writes used this project's reference scripts, which send the same write sequence as the app. A write by the app itself on this chip is not yet tested. **[S]**
+**Status:** verified by this project on one RTL8156BG adapter on 2026-11-19 **[C]**: MAC change, free switch-back, serial change, serial follows the MAC, and no serial, each checked after a replug. A write by the app itself is verified too.
 
 This is the 2.5GbE option of [realtek-usb-flasher](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended): the same exe, steps, and checks as the RTL8159 route. The RTL8159 stays the top recommendation.
 
@@ -383,7 +383,7 @@ RTL8156 chips with the generic Realtek ID all show up as `0BDA:8156`. The tool r
 
 | Chip | Tool |
 |---|---|
-| RTL8156BG | Writes. Write sequence verified **[C]**; a write by the app itself is untested **[S]** |
+| RTL8156BG | Writes. Verified **[C]**, including a write by the app itself |
 | Other RTL8156B variants (RTL8156BGH and others) | Reads only. Not tested, so writing is off. |
 | RTL8156 and RTL8156A | Reads only. |
 
@@ -422,7 +422,7 @@ Do not copy these examples. Pick your own values.
 - Problems: see [Troubleshooting realtek-usb-flasher](#troubleshooting-realtek-usb-flasher).
 
 > [!WARNING]
-> **Untested on hardware:** a write by the app itself on an RTL8156BG. Every change type was proven with this project's reference scripts, which use the same write sequence. Watch the review window and the result after replug. The one-click two-step change is untested on both chips. **[S]**
+> **Untested on hardware:** the one-click change that runs two steps in one action, on both chips. Watch the review window and the result after replug. **[S]**
 
 > [!CAUTION]
 > The RTL8156BG eFuse is half the size of the RTL8159's. Every new entry uses space for good, and a backup cannot give it back.

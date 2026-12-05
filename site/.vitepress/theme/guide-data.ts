@@ -376,7 +376,7 @@ export const guides: GuideRoute[] = [
         label: 'Realtek RTL8156BG USB 2.5GbE: same flasher',
         href: `${paths.network}#realtek-rtl8156bg-25gbe`,
         description: "The 2.5GbE option of this project's flasher: same exe and steps, 10-character custom serial, 2 KB eFuse.",
-        note: 'Every change type verified on one adapter with the reference scripts [C]. A write by the app itself on this chip is untested [S]. Other RTL8156 chips are read only.',
+        note: 'Every change type verified on one adapter [C], including a write by the app itself. Other RTL8156 chips are read only.',
       },
       {
         id: 'network-windows',

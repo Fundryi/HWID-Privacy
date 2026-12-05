@@ -130,7 +130,7 @@ Changes the MAC address the network sees. A Windows `NetworkAddress` override is
   - Note: Certain models might not support flashing or may revert.
 - **USB NICs**: Both Realtek and ASIX adapters support MAC changes:
   - **Top recommendation**: Realtek RTL8159 USB-C 10GbE, tested on the [Lekuo DR59R11](https://lekuo.com/product_view.php?id=661), with this project's [realtek-usb-flasher](guides/mac-spoofing/mac-spoofing.md#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended). One exe, no driver install, changes the stored MAC and the USB serial, often with a free way back. Verified on two units, including a write by the app itself; only the two-step one-click change is not yet hardware-tested.
-  - **2.5GbE option**: a Realtek [RTL8156BG](guides/mac-spoofing/mac-spoofing.md#realtek-rtl8156bg-25gbe) adapter with the same realtek-usb-flasher. Every change type verified on one adapter with this project's reference scripts; a write by the app itself on this chip is not yet hardware-tested.
+  - **2.5GbE option**: a Realtek [RTL8156BG](guides/mac-spoofing/mac-spoofing.md#realtek-rtl8156bg-25gbe) adapter with the same realtek-usb-flasher. Every change type verified on one adapter, including a write by the app itself.
   - [Complete USB NIC Guide](guides/mac-spoofing/mac-spoofing.md#usb-nics)
   - **Realtek USB PG Tool (2.5GbE, for chips the flasher does not write)**: [USB‑C 2.5GbE Adapter](https://uniaccessories.com/products/usb-c-to-ethernet-adapter-2500mbps) • [Amazon DE](https://www.amazon.de/-/en/dp/B0C2H9HVH3)
 - **Purchasable HWID Spoofers**: Some handle NIC spoofing, but certain NICs resist it, and they can produce questionable serial data in other areas.

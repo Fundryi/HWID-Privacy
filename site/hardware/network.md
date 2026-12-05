@@ -30,7 +30,7 @@ flowchart TD
   j_network_network_rtl8159["Best: RTL8159 10GbE\nrealtek-usb-flasher · DR59R11 tested"]
   class j_network_network_rtl8159 journey-procedure
   class j_network_network_rtl8159 journey-recommended
-  j_network_network_rtl8156bg["RTL8156BG 2.5GbE\nSame flasher · scripts tested"]
+  j_network_network_rtl8156bg["RTL8156BG 2.5GbE\nSame flasher · hardware tested"]
   class j_network_network_rtl8156bg journey-procedure
   j_network_network_windows["Windows MAC override\nSoftware only"]
   class j_network_network_windows journey-procedure
@@ -102,7 +102,7 @@ flowchart TD
 
 ## USB adapters
 
-- [RTL8156BG USB 2.5GbE](../../guides/mac-spoofing/mac-spoofing.md#realtek-rtl8156bg-25gbe) (procedure). **Every change type verified on one adapter with the reference scripts; a write by the app itself untested** The same one-file flasher. 10-character custom serial, 2 KB eFuse; other RTL8156 chips are read only.
+- [RTL8156BG USB 2.5GbE](../../guides/mac-spoofing/mac-spoofing.md#realtek-rtl8156bg-25gbe) (procedure). **Every change type verified on one adapter, including a write by the app** The same one-file flasher. 10-character custom serial, 2 KB eFuse; other RTL8156 chips are read only.
   Topic names: Realtek RTL8156BG USB 2.5GbE: same flasher.
 - [RTL8153 / RTL8156](../../guides/mac-spoofing/mac-spoofing.md#realtek-usb-nics-update) (research). **Named Belkin RTL8153 contributor report; not repeated here** The tool-version and OTP/eFuse limits remain explicit; do not extend the report to every RTL8156 adapter.
   Topic names: Realtek RTL8153 / RTL8156 USB adapters.

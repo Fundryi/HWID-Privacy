@@ -8,7 +8,7 @@ This is this project's own tool, not a mirror of a third-party download. It was 
 - Purpose: read, back up, and change the stored MAC and the USB serial of a Realtek USB network adapter, through the Windows network driver's own control link. Nothing else on the chip is touched.
 - Supported for writes:
   - Realtek RTL8159 USB 10GbE: USB ID `0BDA:815A`, chip ID `0x2020`. Verified on the Lekuo DR59R11.
-  - Realtek RTL8156BG USB 2.5GbE: USB ID `0BDA:8156`, internal revision B. Verified with this project's reference scripts on one adapter ([RTL8156BG section](../mac-spoofing.md#realtek-rtl8156bg-25gbe)); a write by the app itself on this chip is not yet tested.
+  - Realtek RTL8156BG USB 2.5GbE: USB ID `0BDA:8156`, internal revision B. Verified on one adapter, including a write by the app itself ([RTL8156BG section](../mac-spoofing.md#realtek-rtl8156bg-25gbe)).
 - Read-only: other RTL8156B variants (RTL8156BGH and others), RTL8156 and RTL8156A. The tool shows them but does not write. It lists no other adapters and refuses a chip whose ID does not match.
 
 ## Embedded files
