@@ -51,6 +51,8 @@ fn status(field: &Row, verdicts: bool) -> &'static str {
         kind_text(field.kind)
     } else if field.not_unique {
         "safe"
+    } else if field.weak && field.kind == Kind::Same {
+        "weak"
     } else if field.identifier && field.kind == Kind::Same {
         "unchanged"
     } else {

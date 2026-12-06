@@ -659,6 +659,20 @@ fn identifier_verdicts_distinguish_generic_pairs_and_real_changes() {
         "Serial (SMBIOS)",
         "Socket Asset Tag (SMBIOS)",
         "Storage ID (port, vendor ID, ASCII)",
+        "Computer Name",
+        "Machine SID",
+        "Profile SID",
+        "SQM Machine ID",
+        "Windows Update Client ID",
+        "DHCPv6 DUID",
+        "EK Copy Sha256 (NVRAM)",
+        "Random Seed Sha256 (NVRAM)",
+        "Boot GUID",
+        "BCD Object GUID",
+        "Interface GUID",
+        "Profile GUID",
+        "Embedded MAC",
+        "NTFS Serial",
     ] {
         for (new, kind) in [("7D29A4B8", Kind::Same), ("7D29A4B9", Kind::Changed)] {
             let diff = difference(
@@ -1031,6 +1045,205 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
         };
         assert_eq!(score(&entity, &entity), weight, "{label}");
     }
+}
+
+#[test]
+fn install_and_boot_identifiers_get_verdicts_and_their_context_stays_neutral() {
+    const EXPORT: &str = r"===== SYSTEM INFORMATION =====
+Install Date: 9/14/2024
+Computer Name: DESKTOP-7Q3M2KD
+Machine SID: S-1-5-21-{SID}
+Profile SID: S-1-5-21-{SID}-1001 | Path: C:\Users\{USER} | Matches Machine SID: {MATCH}
+Profile SID: S-1-12-1-3920175548-1457083921-2844193570-1093847562 | Path: C:\Users\Alex.OLD | Matches Machine SID: No (Microsoft Entra account)
+SQM Machine ID: {6F1E2D3C-8A4B-4C7D-9E21-5B3A7C9D0E14} | Copies: {COPIES} match
+Windows Update Client ID: 8c2e4b1a-73d5-4f09-b6a2-1e9c5d7f3a28
+DHCPv6 DUID: 00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: {ON} | Created: {DATE}
+
+===== BOOT CONFIGURATION =====
+Boot GUID: {3f2a91c4-7e10-11ef-b2d7-00e04c681af3} | Type: {TYPE} | Description: {DESCRIPTION} | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: {ON} | Created: {DATE}
+BCD Object GUID: {8b0e5c27-7e10-11ef-b2d7-806e6f6e6963} | Type: Resume from Hibernate | Description: Windows Resume Application | Node: no network card | Created: {DATE}
+BCD Object GUID: {d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62} | Type: Windows Boot Loader | Description: Windows Recovery Environment
+WinRE BCD: {d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62} | In BCD: {IN}
+BootCurrent: {CURRENT}
+BootOrder: {CURRENT}, Boot0001
+Boot0003: Windows Boot Manager | ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35} | Disk: Disk {DISK}, partition 1
+Boot0001: UEFI OS | ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35} | Disk: Disk {DISK}, partition 1
+
+===== TPM MODULES =====
+Windows AIK Hash: 3F8A2C914D7B0E65A1C3F2B8D94E7061
+EK Copy Sha256 (NVRAM): 9C41E7B28A5D03F6C1E94B7A2D8F0563E1B94C7A2F8D3065B1E7C49A2D5F8B30 | Matches Current EK: {EK}
+Random Seed Sha256 (NVRAM): Not present
+
+===== ARP INFO/CACHE =====
+[Ethernet]
+MAC: 2C:3A:FD:51:7E:02 | IP: 10.0.0.1
+[Saved networks]
+Network: {NETWORK} | Profile GUID: {A71C3E52-90B4-4F6D-8C2A-3D5E7B1F9046} | Gateway: 2C:3A:FD:51:7E:02
+";
+    let fill = |values: [&str; 13]| {
+        [
+            "{SID}",
+            "{USER}",
+            "{MATCH}",
+            "{COPIES}",
+            "{ON}",
+            "{DATE}",
+            "{TYPE}",
+            "{DESCRIPTION}",
+            "{IN}",
+            "{CURRENT}",
+            "{DISK}",
+            "{EK}",
+            "{NETWORK}",
+        ]
+        .into_iter()
+        .zip(values)
+        .fold(EXPORT.to_owned(), |text, (key, value)| {
+            text.replace(key, value)
+        })
+    };
+    let before = fill([
+        "2844193570-1457083921-3920175548",
+        "Alex",
+        "Yes",
+        "2 of 2",
+        "No",
+        "2024-09-14",
+        "Windows Boot Loader",
+        "Windows 11",
+        "Yes",
+        "Boot0003",
+        "0",
+        "Yes",
+        "Home-5G",
+    ]);
+    let after = fill([
+        "1093847562-3381920475-2210984736",
+        "Sam",
+        "No",
+        "1 of 2",
+        "Yes (Realtek PCIe GbE Family Controller)",
+        "2025-02-03",
+        "Resume from Hibernate",
+        "Windows 10",
+        "No",
+        "Boot0004",
+        "1",
+        "No",
+        "Office",
+    ]);
+    let before = parse(&before, false).unwrap();
+    let after = parse(&after, false).unwrap();
+    let diff = compare(&before, &after, Path::new("before"), Path::new("after"));
+    let fields: Vec<_> = diff
+        .entities
+        .iter()
+        .flat_map(|e| e.fields.iter().map(move |f| (e.section.as_str(), f)))
+        .collect();
+    assert!(
+        fields
+            .iter()
+            .any(|(section, _)| *section == "BOOT CONFIGURATION")
+    );
+    assert!(fields.iter().all(|(_, f)| !f.label.contains('[')));
+    let neutral = [
+        "Install Date",
+        "Path",
+        "Matches Machine SID",
+        "On This PC",
+        "Created",
+        "Type",
+        "Description",
+        "Node",
+        "In BCD",
+        "Disk",
+        "Network",
+        "Copies",
+        "Matches Current EK",
+        "BootCurrent",
+        "BootOrder",
+        "Boot0003",
+        "Boot0001",
+        "IP",
+        "WinRE BCD",
+        "ESP Partition",
+        "Gateway",
+        "Windows AIK Hash",
+    ];
+    for (section, field) in &fields {
+        let neutral = neutral.contains(&field.label.as_str());
+        assert_eq!(field.identifier, !neutral, "{section} / {}", field.label);
+        if neutral {
+            assert!(!field.not_unique(), "{}", field.label);
+        }
+    }
+    for label in [
+        "Path",
+        "Matches Machine SID",
+        "On This PC",
+        "Created",
+        "Type",
+        "Description",
+        "In BCD",
+        "Disk",
+        "Network",
+        "Copies",
+        "Matches Current EK",
+        "BootCurrent",
+        "BootOrder",
+    ] {
+        assert!(
+            fields
+                .iter()
+                .any(|(_, f)| f.label == label && f.kind == Kind::Changed),
+            "{label}"
+        );
+    }
+    let verdict = |section: &str, label: &str| {
+        let rows: Vec<_> = fields
+            .iter()
+            .filter(|(s, f)| *s == section && f.label == label)
+            .map(|(_, f)| (f.kind, f.not_unique()))
+            .collect();
+        assert!(!rows.is_empty(), "{label}");
+        rows
+    };
+    assert_eq!(
+        verdict("SYSTEM INFORMATION", "Machine SID"),
+        [(Kind::Changed, false)]
+    );
+    assert_eq!(
+        verdict("SYSTEM INFORMATION", "Profile SID"),
+        [(Kind::Changed, false), (Kind::Same, false)]
+    );
+    for (section, label) in [
+        ("SYSTEM INFORMATION", "Computer Name"),
+        ("SYSTEM INFORMATION", "SQM Machine ID"),
+        ("SYSTEM INFORMATION", "Windows Update Client ID"),
+        ("SYSTEM INFORMATION", "DHCPv6 DUID"),
+        ("BOOT CONFIGURATION", "Boot GUID"),
+        ("BOOT CONFIGURATION", "BCD Object GUID"),
+        ("BOOT CONFIGURATION", "Embedded MAC"),
+        ("TPM MODULES", "EK Copy Sha256 (NVRAM)"),
+        ("ARP INFO/CACHE", "Profile GUID"),
+    ] {
+        assert!(
+            verdict(section, label)
+                .iter()
+                .all(|row| *row == (Kind::Same, false)),
+            "{label}"
+        );
+    }
+    assert_eq!(
+        verdict("TPM MODULES", "Random Seed Sha256 (NVRAM)"),
+        [(Kind::Same, true)]
+    );
+
+    assert!(weak::reason("SYSTEM INFORMATION", "Computer Name").is_some());
+    assert!(weak::reason("System Information", "Computer Name").is_some());
+    assert!(weak::reason("SYSTEM INFORMATION", "Product ID").is_some());
+    assert!(weak::reason("SYSTEM INFORMATION", "Machine SID").is_none());
+    assert!(weak::reason("NETWORK ADAPTERS (NIC'S)", "Computer Name").is_none());
 }
 
 fn difference(title: &str, before: &str, after: &str) -> Comparison {

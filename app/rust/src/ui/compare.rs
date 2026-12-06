@@ -320,7 +320,7 @@ fn place_shared_list(form: &Form, client: Size, last_dpi: &Cell<u32>) {
             + form.scale(theme::COMPARE_LEGEND_GAP);
     form.with_tree(|t| {
         let mut x = 0;
-        for id in (0..4).map(|i| LEGEND + i) {
+        for id in (0..5).map(|i| LEGEND + i) {
             let Some(item) = t.find(id) else {
                 return;
             };
@@ -553,6 +553,7 @@ fn parts(before: &Path, after: &Path, table: Rc<RefCell<table::Table>>) -> (Form
     let mut legend: Vec<Node> = [
         ("changed ID: spoof worked", theme::SUCCESS, false),
         ("unchanged unique ID: still the same", theme::DANGER, false),
+        ("weak: easy to match, low risk alone", theme::WARNING, false),
         (
             "safe: not unique, fine if it stays",
             theme::COMPARE_SAFE,
