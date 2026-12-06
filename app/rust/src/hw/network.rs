@@ -172,7 +172,7 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         }
         match adapter.guid.as_deref().filter(|guid| !guid.is_empty()) {
             Some(guid) => out.id("Interface GUID", guid),
-            None => out.info("Interface GUID", "Unavailable (not present)"),
+            None => out.info("Interface GUID", "Not present"),
         };
         // C# parity: NetworkInfo.cs:139-143. No trailing item separator.
         if index + 1 < adapters.len() {

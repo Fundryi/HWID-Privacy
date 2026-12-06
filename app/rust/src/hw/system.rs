@@ -396,7 +396,7 @@ fn nonempty(value: win::Result<String>, name: &'static str) -> win::Result<Strin
 
 fn missing(out: &mut Out, label: &str, error: &win::Error) {
     if matches!(error.code, 2 | 3) {
-        out.info(label, "Unavailable (not present)");
+        out.info(label, "Not present");
     } else {
         unavailable(out, label, error);
     }

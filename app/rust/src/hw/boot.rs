@@ -261,7 +261,7 @@ fn append_winre(out: &mut Out, objects: Option<&[String]>) {
     let bytes = match std::fs::read(process::system32(r"Recovery\ReAgent.xml")) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            out.info(LABEL, "Unavailable (ReAgent.xml not present)");
+            out.info(LABEL, "Not present");
             return;
         }
         Err(error) => {
