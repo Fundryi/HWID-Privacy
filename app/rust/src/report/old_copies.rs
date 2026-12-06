@@ -245,7 +245,6 @@ impl OldCopies {
         text
     }
 
-    /// Every textual spelling the search used, in the shown, upper and lower case.
     pub fn mask_values(&self) -> Vec<String> {
         let mut forms: Vec<String> = self
             .values
@@ -258,8 +257,6 @@ impl OldCopies {
         forms
     }
 
-    /// The text with `ids` masked as whole tokens and every searched spelling masked anywhere,
-    /// in any letter case, including inside registry paths and key names.
     pub fn to_masked_text(&self, ids: &[String]) -> String {
         let mut all = ids.to_vec();
         all.extend(self.mask_values());

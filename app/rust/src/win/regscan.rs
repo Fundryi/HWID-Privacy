@@ -1,5 +1,3 @@
-//! Read-only recursive registry walk over the loaded machine and user hives.
-
 use super::wide;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -484,8 +482,6 @@ fn coordinate(shared: &Arc<Shared>) {
     }
 }
 
-/// Walks HKLM\SYSTEM, SOFTWARE, HARDWARE, BCD00000000 and every loaded HKU hive read-only.
-/// Returns by the deadline plus a short grace even when a worker is stuck in a registry call.
 pub fn walk(cancel: &AtomicBool, progress: &(dyn Fn(u64) + Sync), visit: Arc<Visit>) -> Walk {
     let started = Instant::now();
     let shared = Arc::new(Shared {
