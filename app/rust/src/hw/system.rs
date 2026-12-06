@@ -2,11 +2,17 @@
 
 use crate::{
     hw::{Ctx, first_ok},
-    report::{Out, trim_net},
-    win::{self, anticheat, firmware, registry, time, wmi},
+    report::{Out, eq_ignore_case, trim_net},
+    win::{self, anticheat, firmware, iphlp, registry, security, time, wmi},
 };
 
 const CURRENT_VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+const PROFILE_LIST: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
+const SQM_CLIENT: &str = r"SOFTWARE\Microsoft\SQMClient";
+const ONE_SETTINGS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\OneSettings";
+const WINDOWS_UPDATE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate";
+const TCPIP6: &str = r"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters";
+const DUID_EPOCH: i64 = 946_684_800;
 const MACHINE_GUID: &str = r"SOFTWARE\Microsoft\Cryptography";
 // C# parity: Hardware/SystemInfo.cs:64-70. Keep profile 0001, not the current profile.
 const HARDWARE_PROFILE: &str =
@@ -125,6 +131,7 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             unavailable(out, "Install Date", &error);
         }
     }
+    append_install_ids(out, &mut sources);
     out.source(&sources.join("; "));
     append_anticheat(ctx.anticheat(), out);
     Ok(())
@@ -249,6 +256,290 @@ fn write_product_key(out: &mut Out, key: Option<&str>) {
     }
 }
 
+fn append_install_ids(out: &mut Out, sources: &mut Vec<&'static str>) {
+    match security::computer_name() {
+        Ok(name) => {
+            sources.push("native (computer name)");
+            out.id("Computer Name", &name);
+        }
+        Err(error) => missing(out, "Computer Name", &error),
+    }
+    let domain = security::account_domain();
+    match &domain {
+        Ok(domain) => {
+            sources.push("LSA (account domain SID)");
+            out.id("Machine SID", &domain.sid);
+        }
+        Err(error) => missing(out, "Machine SID", error),
+    }
+    match registry::subkeys(PROFILE_LIST) {
+        Ok(keys) => {
+            sources.push("registry (ProfileList)");
+            let domain = domain.as_ref().ok();
+            let keys: Vec<_> = keys
+                .iter()
+                .filter(|key| key.starts_with("S-1-5-21-") || key.starts_with("S-1-12-1-"))
+                .collect();
+            let pending = domain.map_or_else(Vec::new, |domain| {
+                keys.iter()
+                    .map(|key| profile_sid(key))
+                    .filter(|sid| sid.starts_with("S-1-5-21-") && !machine_account(sid, domain))
+                    .map(str::to_owned)
+                    .collect()
+            });
+            let (lookups, error) =
+                security::account_domains_of(pending, std::time::Duration::from_secs(2));
+            if let Some(error) = error {
+                out.fallback_failed("LookupAccountSidW", &error);
+            }
+            for key in keys {
+                append_profile(out, key, domain, &lookups);
+            }
+        }
+        Err(error) => missing(out, "Profile SID", &error),
+    }
+    match nonempty(registry::read_string(SQM_CLIENT, "MachineId"), "MachineId") {
+        Ok(id) => {
+            sources.push("registry (SQMClient)");
+            let copies = sqm_copies();
+            let summary = format!(
+                "{} of {} match",
+                copies
+                    .iter()
+                    .filter(|copy| eq_ignore_case(copy, &id))
+                    .count(),
+                copies.len()
+            );
+            let mut items = vec![("SQM Machine ID", id.as_str(), true)];
+            if !copies.is_empty() {
+                items.push(("Copies", summary.as_str(), false));
+            }
+            out.combined(&items);
+        }
+        Err(error) => missing(out, "SQM Machine ID", &error),
+    }
+    match nonempty(
+        registry::read_string(WINDOWS_UPDATE, "SusClientId"),
+        "SusClientId",
+    ) {
+        Ok(id) => {
+            sources.push("registry (SusClientId)");
+            out.id("Windows Update Client ID", &id);
+        }
+        Err(error) => missing(out, "Windows Update Client ID", &error),
+    }
+    match registry::read_binary(TCPIP6, "Dhcpv6DUID") {
+        Ok(raw) if !raw.is_empty() => {
+            sources.push("registry (Dhcpv6DUID)");
+            append_duid(out, &raw, iphlp::interface_table);
+        }
+        Ok(_) => missing(
+            out,
+            "DHCPv6 DUID",
+            &win::Error::msg("Dhcpv6DUID", "registry value is empty"),
+        ),
+        Err(error) => missing(out, "DHCPv6 DUID", &error),
+    }
+}
+
+fn nonempty(value: win::Result<String>, name: &'static str) -> win::Result<String> {
+    value.and_then(|value| {
+        if value.is_empty() {
+            Err(win::Error::msg(name, "registry value is empty"))
+        } else {
+            Ok(value)
+        }
+    })
+}
+
+fn missing(out: &mut Out, label: &str, error: &win::Error) {
+    if matches!(error.code, 2 | 3) {
+        out.info(label, "Unavailable (not present)");
+    } else {
+        unavailable(out, label, error);
+    }
+}
+
+fn append_profile(
+    out: &mut Out,
+    key: &str,
+    domain: Option<&security::AccountDomain>,
+    lookups: &[(String, Option<String>)],
+) {
+    let path = registry::read_string(&format!(r"{PROFILE_LIST}\{key}"), "ProfileImagePath")
+        .unwrap_or_else(|error| {
+            if matches!(error.code, 2 | 3) {
+                "Unavailable (not present)".to_owned()
+            } else {
+                format!("Unavailable ({error})")
+            }
+        });
+    let matches = profile_match(key, domain, lookups);
+    out.combined(&[
+        ("Profile SID", key, true),
+        ("Path", &path, false),
+        ("Matches Machine SID", &matches, false),
+    ]);
+}
+
+fn profile_sid(key: &str) -> &str {
+    key.strip_suffix(".bak")
+        .or_else(|| key.strip_suffix(".BAK"))
+        .unwrap_or(key)
+}
+
+fn machine_account(sid: &str, domain: &security::AccountDomain) -> bool {
+    sid.strip_prefix(domain.sid.as_str())
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|rid| !rid.is_empty() && rid.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn profile_match(
+    key: &str,
+    domain: Option<&security::AccountDomain>,
+    lookups: &[(String, Option<String>)],
+) -> String {
+    let sid = profile_sid(key);
+    if sid.starts_with("S-1-12-1-") {
+        return "No (Microsoft Entra account)".into();
+    }
+    let Some(domain) = domain else {
+        return "Unavailable (machine SID unavailable)".into();
+    };
+    if machine_account(sid, domain) {
+        return "Yes".into();
+    }
+    match lookups
+        .iter()
+        .find(|(looked_up, _)| looked_up == sid)
+        .and_then(|(_, name)| name.as_deref())
+    {
+        Some(name) if !name.is_empty() && !eq_ignore_case(name, &domain.name) => {
+            "No (domain account)".into()
+        }
+        _ => "No".into(),
+    }
+}
+
+fn sqm_copies() -> Vec<String> {
+    let mut copies = Vec::new();
+    let mut pending = vec![(ONE_SETTINGS.to_owned(), 0)];
+    let mut visited = 0;
+    while let Some((path, depth)) = pending.pop() {
+        visited += 1;
+        if visited > 512 {
+            break;
+        }
+        if let Ok(value) = registry::read_string(&path, "deviceId")
+            && !value.is_empty()
+        {
+            copies.push(value);
+        }
+        if depth < 3
+            && let Ok(children) = registry::subkeys(&path)
+        {
+            pending.extend(
+                children
+                    .into_iter()
+                    .map(|child| (format!(r"{path}\{child}"), depth + 1)),
+            );
+        }
+    }
+    copies
+}
+
+struct Duid {
+    hex: String,
+    mac: Option<[u8; 6]>,
+    created: Option<String>,
+}
+
+fn decode_duid(raw: &[u8]) -> Duid {
+    let hex = raw
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join("-");
+    let word = |at: usize| {
+        raw.get(at..at + 2)
+            .map(|b| u16::from_be_bytes([b[0], b[1]]))
+    };
+    let (address, seconds) = match word(0) {
+        Some(1) if raw.len() > 8 => (
+            &raw[8..],
+            Some(u32::from_be_bytes([raw[4], raw[5], raw[6], raw[7]])),
+        ),
+        Some(3) if raw.len() > 4 => (&raw[4..], None),
+        _ => (&[][..], None),
+    };
+    Duid {
+        hex,
+        mac: (word(2) == Some(1))
+            .then(|| address.try_into().ok())
+            .flatten(),
+        created: seconds.map(|seconds| utc_date(DUID_EPOCH + i64::from(seconds))),
+    }
+}
+
+fn utc_date(unix: i64) -> String {
+    let days = unix.div_euclid(86_400) + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn append_duid(
+    out: &mut Out,
+    raw: &[u8],
+    interfaces: impl FnOnce() -> win::Result<Vec<iphlp::Interface>>,
+) {
+    let duid = decode_duid(raw);
+    let mac = duid.mac.map(|mac| {
+        mac.iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    });
+    let on_this_pc = duid.mac.map(|mac| match interfaces() {
+        Ok(rows) => rows
+            .iter()
+            .filter(|row| !row.filter)
+            .chain(rows.iter().filter(|row| row.filter))
+            .find(|row| row.has_address(&mac))
+            .map_or_else(
+                || "No".to_owned(),
+                |row| {
+                    if row.description.is_empty() {
+                        "Yes".to_owned()
+                    } else {
+                        format!("Yes ({})", row.description)
+                    }
+                },
+            ),
+        Err(error) => format!("Unavailable ({error})"),
+    });
+    let mut items = vec![("DHCPv6 DUID", duid.hex.as_str(), true)];
+    if let (Some(mac), Some(on_this_pc)) = (&mac, &on_this_pc) {
+        items.push(("Embedded MAC", mac, true));
+        items.push(("On This PC", on_this_pc, false));
+    }
+    if let Some(created) = &duid.created {
+        items.push(("Created", created, false));
+    }
+    out.combined(&items);
+}
+
 fn unavailable(out: &mut Out, label: &str, error: &win::Error) {
     // AD-03: visible only when this item has no successful source; partial data survives.
     out.info(label, &format!("Unavailable ({error})"));
@@ -310,6 +601,53 @@ mod tests {
             );
             assert!(parse_msdm(&malformed).is_err(), "key byte {byte}");
         }
+    }
+
+    #[test]
+    fn duid_llt_ll_and_other_types_decode_to_report_lines() {
+        let nic = |current: [u8; 6], permanent: [u8; 6]| {
+            let mut row = iphlp::Interface {
+                description: "Realtek PCIe GbE Family Controller".into(),
+                physical_address_length: 6,
+                ..Default::default()
+            };
+            row.physical_address[..6].copy_from_slice(&current);
+            row.permanent_physical_address[..6].copy_from_slice(&permanent);
+            row
+        };
+        let mac = [0x00, 0xE0, 0x4C, 0x68, 0x1A, 0xF3];
+        let other = [0x02, 0x7C, 0x39, 0x61, 0xB4, 0x8E];
+        let llt = [
+            0x00, 0x01, 0x00, 0x01, 0x2E, 0x8B, 0x41, 0x5C, 0x00, 0xE0, 0x4C, 0x68, 0x1A, 0xF3,
+        ];
+        let ll = [0x00, 0x03, 0x00, 0x01, 0x00, 0xE0, 0x4C, 0x68, 0x1A, 0xF3];
+        let token = [
+            0x00, 0x01, 0x00, 0x06, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0xE0, 0x4C, 0x68,
+        ];
+        let mut out = Out::new();
+        append_duid(&mut out, &llt, || Ok(vec![nic(other, other)]));
+        append_duid(&mut out, &llt, || Ok(vec![nic(other, mac)]));
+        append_duid(&mut out, &ll, || {
+            Err(win::Error::msg("GetIfTable2", "fabricated failure"))
+        });
+        append_duid(&mut out, &token, || {
+            panic!("non-Ethernet DUIDs need no adapter list")
+        });
+        append_duid(&mut out, &[0x00, 0x04, 0x11], || {
+            panic!("unknown types need no adapter list")
+        });
+        let section = out.finish();
+        assert_eq!(
+            section.body,
+            "DHCPv6 DUID: 00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: No | Created: 2024-09-28\r\n\
+             DHCPv6 DUID: 00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: Yes (Realtek PCIe GbE Family Controller) | Created: 2024-09-28\r\n\
+             DHCPv6 DUID: 00-03-00-01-00-E0-4C-68-1A-F3 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: Unavailable (GetIfTable2 failed: 0x00000000 fabricated failure)\r\n\
+             DHCPv6 DUID: 00-01-00-06-FF-FF-FF-FF-00-E0-4C-68 | Created: 2136-02-07\r\n\
+             DHCPv6 DUID: 00-04-11\r\n"
+        );
+        assert!(section.ids.iter().any(|id| id == "00:E0:4C:68:1A:F3"));
+        assert_eq!(utc_date(1_709_164_800), "2024-02-29");
+        assert_eq!(utc_date(DUID_EPOCH), "2000-01-01");
     }
 
     #[test]
