@@ -144,6 +144,30 @@ fn parse(text: &str, json: bool) -> Result<Export, serde_json::Error> {
 }
 
 #[cfg(test)]
+pub(crate) fn combined_shape(blocks: &str) -> String {
+    let mut text = String::new();
+    for line in blocks.lines().filter(|line| !line.is_empty()) {
+        match line
+            .strip_prefix("├── ")
+            .or_else(|| line.strip_prefix("└── "))
+        {
+            Some(child) => {
+                text.push_str(" | ");
+                text.push_str(child);
+            }
+            None => {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(line);
+            }
+        }
+    }
+    text.push('\n');
+    text
+}
+
+#[cfg(test)]
 pub(crate) fn read_text(text: &str) -> Export {
     parse(text, false).expect("text exports always parse")
 }
