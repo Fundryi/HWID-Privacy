@@ -28,6 +28,13 @@ pub(crate) fn generic_value(value: &str) -> bool {
             || digits.len() >= 4 && digits.chars().all(|c| digits.starts_with(c)))
 }
 const RETIRED_SECTIONS: &[&str] = &["AUDIO DEVICES"];
+const RETIRED_LABELS: &[&str] = &["Container ID"];
+const HIDDEN_LABELS: &[(&str, &str)] = &[
+    ("USB DEVICES", "Hardware ID"),
+    ("GPU INFO", "Instance ID"),
+    ("DISK DRIVES", "Hardware ID"),
+    ("NETWORK ADAPTERS (NIC'S)", "Hardware ID"),
+];
 const LABEL_ALIASES: &[(&str, &str)] = &[
     ("Serial Number (Product ID)", "Product ID"),
     ("SMBIOS Version", "BIOS Version"),
@@ -77,7 +84,6 @@ struct Entity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Proof {
     Shared,
-    Open,
     Blocked,
 }
 
@@ -549,6 +555,21 @@ fn split_section(title: &str, body: &str, ids: &[String], list: &SharedList) -> 
         entity.shared = known_shared(title, entity, list.list.as_deref());
     }
     section.header.shared = known_shared(title, &section.header, list.list.as_deref());
+    if let Some((_, hidden)) = HIDDEN_LABELS
+        .iter()
+        .find(|(retired, _)| eq_ignore_case(title, retired))
+    {
+        for entity in section.entities.iter_mut().chain([&mut section.header]) {
+            let shared = std::mem::take(&mut entity.shared);
+            let rows = std::mem::take(&mut entity.rows);
+            for (row, proof) in rows.into_iter().zip(shared) {
+                if row.0 != *hidden {
+                    entity.rows.push(row);
+                    entity.shared.push(proof);
+                }
+            }
+        }
+    }
     section
 }
 
@@ -563,7 +584,7 @@ fn add_fields(entity: &mut Entity, line: &str) {
                 .iter()
                 .find(|(old, _)| *old == label)
                 .map_or(label, |(_, new)| *new);
-            if label.chars().any(char::is_alphabetic) {
+            if label.chars().any(char::is_alphabetic) && !RETIRED_LABELS.contains(&label) {
                 entity
                     .rows
                     .push((label.to_owned(), value.trim().to_owned()));
@@ -622,11 +643,12 @@ fn pnp_instance_path(line: &str) -> bool {
 
 fn known_shared(title: &str, entity: &Entity, list: Option<&shared::List>) -> Vec<Proof> {
     let rows = &entity.rows;
-    let has = |label: &str| rows.iter().any(|(l, _)| l == label);
-    let verdict = |shared: bool, open: bool| match (shared, open) {
-        (true, _) => Proof::Shared,
-        (false, true) => Proof::Open,
-        (false, false) => Proof::Blocked,
+    let verdict = |shared: bool| {
+        if shared {
+            Proof::Shared
+        } else {
+            Proof::Blocked
+        }
     };
     match title.to_ascii_uppercase().as_str() {
         "DISK DRIVES" => {
@@ -637,34 +659,23 @@ fn known_shared(title: &str, entity: &Entity, list: Option<&shared::List>) -> Ve
                         entries
                             .iter()
                             .any(|entry| disk_value_shared(entry, rows, label, value)),
-                        false,
                     )
                 })
                 .collect()
         }
         "USB DEVICES" => {
             let proof = usb_proof(entity, list);
-            let hardware = has("Hardware ID");
             rows.iter()
                 .map(|(label, value)| {
-                    let shared = proof.as_ref().is_some_and(|(serial, container)| {
+                    verdict(proof.as_deref().is_some_and(|serial| {
                         matches!(label.as_str(), "Serial" | "Serial (device)") && value == serial
-                            || label == "Container ID"
-                                && container
-                                    .as_deref()
-                                    .is_some_and(|container| eq_ignore_case(value, container))
-                    });
-                    let open = label == "Container ID"
-                        && !hardware
-                        && !has("Serial")
-                        && single_row(entity, "Container ID").is_some();
-                    verdict(shared, open)
+                    }))
                 })
                 .collect()
         }
         "ARP INFO/CACHE" => rows
             .iter()
-            .map(|(label, value)| verdict(label == "MAC" && group_mac(value), false))
+            .map(|(label, value)| verdict(label == "MAC" && group_mac(value)))
             .collect(),
         _ => vec![Proof::Blocked; rows.len()],
     }
@@ -706,43 +717,27 @@ fn single_row<'a>(entity: &'a Entity, label: &str) -> Option<Option<&'a str>> {
     let Some(first) = values.next() else {
         return Some(None);
     };
-    let differs = |value: &str| {
-        if label == "Container ID" {
-            !eq_ignore_case(value, first)
-        } else {
-            value != first
-        }
-    };
-    (!values.any(differs)).then_some(Some(first))
+    (!values.any(|value| value != first)).then_some(Some(first))
 }
 
-fn usb_proof(entity: &Entity, list: Option<&shared::List>) -> Option<(String, Option<String>)> {
+fn usb_proof(entity: &Entity, list: Option<&shared::List>) -> Option<String> {
     let serial = single_row(entity, "Serial")??;
-    let hardware_id = single_row(entity, "Hardware ID")?;
-    let container = single_row(entity, "Container ID")?;
-    let list = list?;
-    let listed = |entry: &&shared::UsbEntry| entry.serial == serial;
-    if let Some(hardware_id) = hardware_id {
-        let (vid, pid, rev) = usb_hardware_id(hardware_id)?;
-        let entry = list.usb.iter().filter(listed).find(|entry| {
-            entry.vid == vid && entry.pid == pid && entry.rev.as_deref().is_none_or(|r| r == rev)
-        })?;
-        let container = match &entry.rev {
-            Some(rev) => Some(usb_container_id(
-                &entry.vid,
-                &entry.pid,
-                rev,
-                &entry.serial,
-            )?),
-            None => None,
-        };
-        return Some((entry.serial.clone(), container));
-    }
-    let container = container?;
-    list.usb.iter().filter(listed).find_map(|entry| {
-        let hash = usb_container_id(&entry.vid, &entry.pid, entry.rev.as_deref()?, &entry.serial)?;
-        eq_ignore_case(&hash, container).then(|| (entry.serial.clone(), Some(hash)))
-    })
+    let hardware = match single_row(entity, "Hardware ID")? {
+        Some(value) => Some(usb_hardware_id(value)?),
+        None => None,
+    };
+    list?
+        .usb
+        .iter()
+        .find(|entry| {
+            entry.serial == serial
+                && hardware.is_none_or(|(vid, pid, rev)| {
+                    entry.vid == vid
+                        && entry.pid == pid
+                        && entry.rev.as_deref().is_none_or(|r| r == rev)
+                })
+        })
+        .map(|entry| entry.serial.clone())
 }
 
 fn usb_hardware_id(value: &str) -> Option<(&str, &str, &str)> {
@@ -760,37 +755,6 @@ fn usb_hardware_id(value: &str) -> Option<(&str, &str, &str)> {
                     .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
         })
         .then_some((vid, pid, rev))
-}
-
-fn usb_container_id(vid: &str, pid: &str, rev: &str, serial: &str) -> Option<String> {
-    let mut input = vec![
-        0x46, 0xFD, 0x06, 0x4B, 0x4E, 0xC8, 0x64, 0x46, 0x9C, 0x65, 0x0C, 0x86, 0xD9, 0x04, 0x7A,
-        0x0C,
-    ];
-    let text = format!(
-        "{}{}{}{serial}",
-        vid.to_ascii_uppercase(),
-        pid.to_ascii_uppercase(),
-        rev.to_ascii_uppercase()
-    );
-    input.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
-    let mut b = crate::win::hash::sha1_bytes(&input).ok()?;
-    b[7] = (b[7] & 0x0F) | 0x50;
-    b[8] = (b[8] & 0x3F) | 0x80;
-    Some(format!(
-        "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
-        u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-        u16::from_le_bytes([b[4], b[5]]),
-        u16::from_le_bytes([b[6], b[7]]),
-        b[8],
-        b[9],
-        b[10],
-        b[11],
-        b[12],
-        b[13],
-        b[14],
-        b[15]
-    ))
 }
 
 fn group_mac(value: &str) -> bool {
@@ -905,7 +869,6 @@ pub(crate) fn identifier_label(label: &str) -> bool {
                 | "thumbprint"
                 | "sha256 hash"
                 | "windows product key"
-                | "instance id"
                 | "battery unique id"
                 | "computer name"
                 | "machine sid"
@@ -917,8 +880,6 @@ pub(crate) fn identifier_label(label: &str) -> bool {
                 | "random seed sha256 (nvram)"
         )
         || label.contains("asset tag")
-        || label == "sku"
-        || label.ends_with(" sku")
         || label.starts_with("oem string (")
 }
 
@@ -942,11 +903,10 @@ fn identity_weight(label: &str) -> u32 {
         || label.contains("uniqueid")
         || label == "battery unique id"
         || label.contains("asset tag")
-        || label.contains("container id")
         || label.contains("storage id")
     {
         80
-    } else if label.contains("hardware id") || label == "instance id" {
+    } else if label.contains("hardware id") {
         40
     } else if label.contains("model")
         || matches!(
@@ -1163,16 +1123,9 @@ fn fields(before: Option<&Entity>, after: Option<&Entity>) -> Vec<FieldChange> {
             (Kind::Removed, None, Proof::Blocked)
         };
         let before_proof = proof(before_shared, i);
-        let covered = |own: Proof, other: Proof| {
-            own == Proof::Shared
-                || kind == Kind::Same && own == Proof::Open && other == Proof::Shared
-        };
         result.push(FieldChange {
             identifier: other.is_some() && label != "ProcessorId" && identifier_label(label),
-            known_shared: [
-                covered(before_proof, after_proof),
-                covered(after_proof, before_proof),
-            ],
+            known_shared: [before_proof == Proof::Shared, after_proof == Proof::Shared],
             label: label.clone(),
             before: Some(value.clone()),
             after: other,

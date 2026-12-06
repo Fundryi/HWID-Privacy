@@ -7,9 +7,7 @@ use crate::{
 };
 use std::collections::HashMap;
 use windows::Win32::{
-    Devices::DeviceAndDriverInstallation::{
-        SPDRP_DEVICEDESC, SPDRP_DRIVER, SPDRP_FRIENDLYNAME, SPDRP_HARDWAREID,
-    },
+    Devices::DeviceAndDriverInstallation::{SPDRP_DEVICEDESC, SPDRP_DRIVER, SPDRP_FRIENDLYNAME},
     Foundation::{ERROR_INVALID_DATA, ERROR_NOT_FOUND},
 };
 
@@ -111,33 +109,6 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
                 }
             };
             render_device(out, &mut first, &name, &instance_id, strings);
-            match device.property_multi_sz(SPDRP_HARDWAREID) {
-                Ok(ids) => {
-                    if let Some(id) = ids.first() {
-                        out.info("Hardware ID", id);
-                    }
-                }
-                Err(error) => {
-                    out.fallback_failed("SetupAPI HARDWAREID", &error);
-                }
-            }
-            match set.container_id(&instance_id) {
-                Ok(Some(container)) => {
-                    out.id("Container ID", &container);
-                }
-                Ok(None) => {
-                    out.fallback_failed(
-                        "SetupAPI Container ID",
-                        &win::Error::msg(
-                            "USB Container ID",
-                            "absent: present devnode/property or usable GUID unavailable",
-                        ),
-                    );
-                }
-                Err(error) => {
-                    out.fallback_failed("SetupAPI Container ID", &error);
-                }
-            }
         }
         Ok::<_, win::Error>(())
     })();

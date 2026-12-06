@@ -483,17 +483,9 @@ fn render(
             additional_start.saturating_add(position)
         ))
         .text(&format!("└── {}", adapter.name));
-        match &adapter.hardware_id {
-            Some(id) => {
-                out.text(&format!("    ├── {}", adapter.pnp_id))
-                    .text(&format!("    └── Hardware ID: {id}"))
-                    .id_value(id);
-            }
-            None => {
-                out.text(&format!("    └── {}", adapter.pnp_id));
-            }
+        if let Some(id) = &adapter.hardware_id {
+            out.text(&format!("    └── Hardware ID: {id}")).id_value(id);
         }
-        out.id_value(&adapter.pnp_id);
     }
     if gpus.is_empty() && adapters.is_empty() {
         // C# parity: Hardware/GpuInfo.cs:89-92.
@@ -706,10 +698,7 @@ mod tests {
         );
         let mut out = Out::new();
         render(&mut out, &[], None, std::slice::from_ref(&amd), &[]);
-        assert_eq!(
-            out.finish().body,
-            format!("GPU 0\r\n└── {}\r\n    └── {}", amd.name, amd.pnp_id)
-        );
+        assert_eq!(out.finish().body, format!("GPU 0\r\n└── {}", amd.name));
     }
 
     #[test]
@@ -795,7 +784,7 @@ mod tests {
                 .replace('\n', "\r\n")
                 .trim_end()
         );
-        assert_eq!(section.ids.len(), 4);
+        assert_eq!(section.ids.len(), 3);
 
         let mut out = Out::new();
         render(
@@ -811,8 +800,8 @@ mod tests {
             &[],
         );
         let section = out.finish();
-        assert_eq!(section.body, "GPU 0\r\n└── Unknown\r\n    └── Unknown");
-        assert_eq!(section.ids, ["Unknown"]);
+        assert_eq!(section.body, "GPU 0\r\n└── Unknown");
+        assert!(section.ids.is_empty());
         let mut out = Out::new();
         render(&mut out, &[], None, &[], &[]);
         assert_eq!(out.finish().body, "No GPU detected.");

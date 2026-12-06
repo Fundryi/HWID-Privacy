@@ -468,25 +468,38 @@ impl Table {
 }
 
 fn tally(fields: &[Row]) -> [usize; 2] {
-    let mut values = std::collections::HashMap::new();
-    for field in fields {
-        if field.weak
-            || !field.identifier
-            || field.not_unique
-            || !matches!(field.kind, Kind::Same | Kind::Changed)
-        {
-            continue;
-        }
-        let value = if field.generic[0] {
-            &field.after
-        } else {
-            &field.before
-        };
-        let key: String = value
+    let compact = |value: &str| -> String {
+        value
             .chars()
             .filter(|c| c.is_alphanumeric())
             .flat_map(char::to_lowercase)
-            .collect();
+            .collect()
+    };
+    let counted: Vec<_> = fields
+        .iter()
+        .filter(|field| {
+            !field.weak
+                && field.identifier
+                && !field.not_unique
+                && matches!(field.kind, Kind::Same | Kind::Changed)
+        })
+        .collect();
+    let ntfs: Vec<[String; 2]> = counted
+        .iter()
+        .filter(|field| field.label == "NTFS Serial")
+        .map(|field| [compact(&field.before), compact(&field.after)])
+        .collect();
+    let mut values = std::collections::HashMap::new();
+    for field in counted {
+        let volume = [compact(&field.before), compact(&field.after)];
+        if field.label == "Volume-SN"
+            && ntfs.iter().any(|serial| {
+                (0..2).any(|side| !volume[side].is_empty() && serial[side].ends_with(&volume[side]))
+            })
+        {
+            continue;
+        }
+        let key = volume[usize::from(field.generic[0])].clone();
         *values.entry(key).or_insert(false) |= field.kind == Kind::Same;
     }
     let unchanged = values.values().filter(|same| **same).count();
@@ -690,6 +703,35 @@ mod tests {
         assert_eq!(statuses.iter().filter(|k| **k == Kind::Changed).count(), 2);
         assert_eq!(statuses.len(), 6);
         assert!(text::verdict(&table).starts_with("Spoof check: 0 of 7 unique IDs changed"));
+    }
+
+    #[test]
+    fn a_volume_serial_inside_the_ntfs_serial_counts_once() {
+        let disk = |ntfs: &str, volume: &str, fat: &str| {
+            live(&[(
+                "DISK DRIVES",
+                format!(
+                    "Device ID\n----------------------------------------\n└── PHYSICALDRIVE0\n    ├── Drive: C\n    │   └── Volume-SN: {volume} | NTFS Serial: {ntfs}\n    ├── Drive: F\n    │   └── Volume-SN: {fat}\n    ├── Model: Acme NVMe 1TB\n    └── Serial: S6P8NX0W418725\n"
+                ),
+            )])
+        };
+        let counts = |after: Export| {
+            let before = disk("5E6F7A8BA1B2C3D4", "A1B2C3D4", "79A34D81");
+            let result = compare(&before, &after, Path::new("a"), Path::new("b"));
+            Table::new(&result, &before, &after).counts
+        };
+        assert_eq!(
+            counts(disk("5E6F7A8BA1B2C3D4", "A1B2C3D4", "79A34D81")),
+            [3, 0]
+        );
+        assert_eq!(
+            counts(disk("0C1D2E3FA1B2C3D4", "A1B2C3D4", "79A34D81")),
+            [2, 1]
+        );
+        assert_eq!(
+            counts(disk("0C1D2E3F9B8A7D6C", "9B8A7D6C", "79A34D82")),
+            [1, 2]
+        );
     }
 
     #[test]

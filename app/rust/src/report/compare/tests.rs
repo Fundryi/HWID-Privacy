@@ -156,15 +156,12 @@ fn new_identity_labels_and_placeholders_have_text_export_verdicts() {
         "Storage ID (port, vendor ID, ASCII)",
         "Serial Number",
         "PDI",
-        "Instance ID",
         "Battery Serial",
         "Battery Unique ID",
         "Battery Serial (SMBIOS)",
         "Serial (SMBIOS)",
         "Asset Tag (SMBIOS)",
         "Socket Asset Tag (SMBIOS)",
-        "SKU",
-        "System SKU",
     ] {
         let diff = difference(
             "IDENTITY",
@@ -190,6 +187,11 @@ fn new_identity_labels_and_placeholders_have_text_export_verdicts() {
     }
     for label in [
         "Hardware IDs",
+        "Instance ID",
+        "SKU",
+        "System SKU",
+        "SKU (SMBIOS)",
+        "System SKU (SMBIOS)",
         "Component ID (SMBIOS)",
         "Socket Part Number (SMBIOS)",
         "TPM Firmware Version (SMBIOS)",
@@ -438,12 +440,6 @@ fn identifier_verdicts_distinguish_generic_pairs_and_real_changes() {
             true,
         ),
         ("UniqueId", "5002538B731804A2", "5002538B731804B3", true),
-        (
-            "Container ID",
-            "80D942C7-651B-4D30-AE82-17C9B6435F28",
-            "80D942C7-651B-4D30-AE82-17C9B6435F28",
-            true,
-        ),
         ("Storage ID", "5002538B731804A2", "5002538B731804B3", true),
         (
             "Hardware ID",
@@ -612,7 +608,6 @@ fn identifier_verdicts_distinguish_generic_pairs_and_real_changes() {
         "Adapter Serial",
         "ATA Serial (Identify)",
         "Permanent MAC (OID)",
-        "Container ID",
         "Thumbprint",
         "Sha256 Hash",
         "Serial Number (Product ID)",
@@ -652,7 +647,6 @@ fn identifier_verdicts_distinguish_generic_pairs_and_real_changes() {
         "ATA WWN",
         "PDI",
         "Storage ID (device / logical unit, EUI-64, binary)",
-        "Instance ID",
         "Battery Serial",
         "Battery Unique ID",
         "Battery Serial (SMBIOS)",
@@ -672,6 +666,7 @@ fn identifier_verdicts_distinguish_generic_pairs_and_real_changes() {
         "Interface GUID",
         "Profile GUID",
         "Embedded MAC",
+        "Gateway MAC",
         "NTFS Serial",
     ] {
         for (new, kind) in [("7D29A4B8", Kind::Same), ("7D29A4B9", Kind::Changed)] {
@@ -690,16 +685,6 @@ fn identifier_verdicts_distinguish_generic_pairs_and_real_changes() {
 
 #[test]
 fn known_shared_values_need_the_exact_listed_device_context() {
-    const HYPERX: &str = "{2F8BADBF-5F64-5E13-BD0C-83603D07818A}";
-    const MYSTIC: &str = "{16680006-54AF-5C53-9C5F-FA63520F6603}";
-    assert_eq!(
-        usb_container_id("0951", "1718", "4100", "000000000001").unwrap(),
-        HYPERX
-    );
-    assert_eq!(
-        usb_container_id("1462", "7D86", "0001", "7D8622120205").unwrap(),
-        MYSTIC
-    );
     let verdicts = |title: &str, before: &str, after: &str| -> Vec<(String, bool, bool)> {
         difference(title, before, after)
             .entities
@@ -708,68 +693,59 @@ fn known_shared_values_need_the_exact_listed_device_context() {
             .map(|f| (f.label.clone(), f.identifier, f.not_unique()))
             .collect()
     };
-    let usb = |serial: &str, hardware: Option<&str>, container: &str| {
+    let usb = |serial: &str, hardware: Option<&str>| {
         let hardware = hardware.map_or(String::new(), |id| format!("Hardware ID: {id}\n"));
-        format!(
-            "Device: USB Composite Device\nSerial: {serial}\n{hardware}Container ID: {container}\n"
-        )
+        format!("Device: USB Composite Device\nSerial: {serial}\n{hardware}")
     };
-    for hardware in [None, Some("USB\\VID_0951&PID_1718&REV_4100")] {
-        let body = usb("000000000001", hardware, &HYPERX.to_ascii_lowercase());
-        for (label, identifier, not_unique) in verdicts("USB DEVICES", &body, &body) {
-            assert_eq!(not_unique, identifier, "{label} {hardware:?}");
-        }
-    }
-    for body in [
-        usb(
-            "000000000001",
-            None,
-            "{2F8BADBF-5F64-5E13-BD0C-83603D07818B}",
+    let serial = |body: &str| {
+        verdicts("USB DEVICES", body, body)
+            .into_iter()
+            .find(|(label, ..)| label == "Serial")
+            .unwrap()
+    };
+    for (body, shared) in [
+        (
+            usb("000000000001", Some("USB\\VID_0951&PID_1718&REV_4100")),
+            true,
         ),
-        usb(
-            "000000000001",
-            Some("USB\\VID_0951&PID_1718&REV_4101"),
-            HYPERX,
+        (usb("000000000001", None), true),
+        (
+            usb("000000000001", Some("USB\\VID_0951&PID_1718&REV_4101")),
+            false,
         ),
-        usb(
-            "000000000001",
-            Some("USB\\VID_0951&PID_16ED&REV_4100"),
-            HYPERX,
+        (
+            usb("000000000001", Some("USB\\VID_0951&PID_16ED&REV_4100")),
+            false,
         ),
-        usb("7d8622120205", None, MYSTIC),
+        (
+            usb("7d8622120205", Some("USB\\VID_1462&PID_7D86&REV_0001")),
+            false,
+        ),
+        (
+            usb("7E0624101707", Some("USB\\VID_1462&PID_7E06&REV_0001")),
+            true,
+        ),
     ] {
-        assert!(
-            verdicts("USB DEVICES", &body, &body)
-                .iter()
-                .all(|(_, identifier, not_unique)| !not_unique || !identifier),
-            "{body}"
-        );
-    }
-    let rev_less = usb(
-        "7E0624101707",
-        Some("USB\\VID_1462&PID_7E06&REV_0001"),
-        &usb_container_id("1462", "7E06", "0001", "7E0624101707").unwrap(),
-    );
-    for (label, _, not_unique) in verdicts("USB DEVICES", &rev_less, &rev_less) {
-        assert_eq!(not_unique, label == "Serial", "{label}");
+        assert_eq!(serial(&body), ("Serial".into(), true, shared), "{body}");
     }
     let mixed = verdicts(
         "USB DEVICES",
-        &usb("000000000001", None, HYPERX),
-        &usb("4B72C9D1", None, HYPERX),
+        &usb("000000000001", None),
+        &usb("4B72C9D1", None),
     );
     assert_eq!(mixed[1], ("Serial".into(), true, false));
-    assert_eq!(mixed[2], ("Container ID".into(), true, false));
+    assert_eq!(mixed.len(), 2);
 
     let headset = parse(
         &format!(
             "===== USB DEVICES =====\n{}",
-            usb("000000000001", None, HYPERX)
+            usb("000000000001", Some("USB\\VID_0951&PID_1718&REV_4100"))
         ),
         false,
     )
     .unwrap();
     let entity = &headset.sections[0].entities[0];
+    assert!(entity.rows.iter().all(|(label, _)| label != "Hardware ID"));
     assert_eq!(score(entity, entity), 12);
 
     let fanxiang = "Serial: 0000_0000_0000_0001.\nNVMe Namespace EUI-64: 0000000000000001\nUniqueId (WMI): 65:75:69:2E:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:31\nUniqueId (WMI) decoded: eui.0000000000000001\nNVMe Controller Serial: FXS500PRO231187402\n";
@@ -803,17 +779,59 @@ fn known_shared_values_need_the_exact_listed_device_context() {
         assert_eq!(rows[1], ("IP".into(), false, false));
     }
 
-    let gpu = verdicts(
-        "GPU INFO",
-        "GPU 0\n└── Acme GPU\n└── PCI\\VEN_10DE&DEV_2C02\\4&1987ABCD&0&0008\n",
-        "GPU 0\n└── Acme GPU\n└── PCI\\VEN_10DE&DEV_2C02\\4&1987ABCD&0&0010\n",
-    );
-    assert_eq!(gpu[1], ("Instance ID".into(), true, false));
+    let gpu = |instance: &str, hardware: &str| {
+        format!(
+            "GPU 0\n└── Acme GPU\n{instance}    └── Hardware ID: PCI\\VEN_10DE&DEV_2C02&SUBSYS_51111458&REV_A1\n{hardware}"
+        )
+    };
+    let old_gpu = gpu("    ├── PCI\\VEN_10DE&DEV_2C02\\4&1987ABCD&0&0008\n", "");
+    let new_gpu = gpu("", "");
+    let moved_gpu = gpu("    ├── PCI\\VEN_10DE&DEV_2C02\\4&1987ABCD&0&0010\n", "");
+    let disk = |hardware: &str| {
+        format!(
+            "Device ID\n----------------------------------------\n└── PHYSICALDRIVE0\n    ├── Model: Acme NVMe 1TB\n    ├── Serial: S6P8NX0W418725\n{hardware}    └── Firmware: 1B2QEXM7\n"
+        )
+    };
+    let nic = |hardware: &str| {
+        format!(
+            "Name: Acme Ethernet\nProduct Name: Acme Ethernet\nDevice ID: 1\n{hardware}MAC Address: 3C:FD:FE:64:19:82\n"
+        )
+    };
+    for (title, old, new) in [
+        ("GPU INFO", old_gpu.clone(), new_gpu.clone()),
+        ("GPU INFO", old_gpu, moved_gpu),
+        (
+            "DISK DRIVES",
+            disk("    ├── Hardware ID: SCSI\\DiskNVMe_Acme_NVMe_1TB\n"),
+            disk(""),
+        ),
+        (
+            "NETWORK ADAPTERS (NIC'S)",
+            nic("Hardware ID: PCI\\VEN_8086&DEV_15F3&SUBSYS_87D21043&REV_03\n"),
+            nic(""),
+        ),
+    ] {
+        let rows = verdicts(title, &old, &new);
+        assert_eq!(rows, verdicts(title, &new, &new), "{title}");
+        assert!(
+            rows.iter().all(
+                |(label, ..)| !matches!(label.as_str(), "Instance ID" | "Hardware ID")
+                    || title == "GPU INFO" && label == "Hardware ID"
+            ),
+            "{title}: {rows:?}"
+        );
+        let diff = difference(title, &old, &new);
+        assert!(
+            diff.entities
+                .iter()
+                .all(|e| e.kind == Kind::Same && e.fields.iter().all(|f| f.kind == Kind::Same)),
+            "{title}"
+        );
+    }
 }
 
 #[test]
 fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
-    const MYSTIC: &str = "{16680006-54AF-5C53-9C5F-FA63520F6603}";
     let fields = |title: &str, before: &str, after: &str| -> Vec<(String, Kind, [bool; 2], bool)> {
         difference(title, before, after)
             .entities
@@ -832,37 +850,27 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
     let proven = usb(&[
         "Serial: 7D8622120205",
         "Hardware ID: USB\\VID_1462&PID_7D86&REV_0001",
-        &format!("Container ID: {MYSTIC}"),
     ]);
     for other in [
         usb(&[
             "Serial: 7D8622120205",
             "Hardware ID: USB\\VID_1462&PID_7D86&REV_0002",
-            &format!("Container ID: {MYSTIC}"),
         ]),
         usb(&[
             "Serial: 7D8622120205",
             "Hardware ID: USB\\VID_1462&PID_7D87&REV_0001",
-            &format!("Container ID: {MYSTIC}"),
         ]),
         usb(&[
             "Serial: 7D8622120205",
             "Hardware ID: USB\\VID_1462&PID_7D86&REV_0001&MI_00",
-            &format!("Container ID: {MYSTIC}"),
         ]),
         usb(&[
             "Serial: 7D8622120205",
             "Hardware ID: usb\\vid_1462&pid_7d86&rev_0001",
-            &format!("Container ID: {MYSTIC}"),
         ]),
         usb(&[
             "Serial: 7D8622120205",
             "Hardware ID: USB\\VID_1462&PID_7D86",
-            &format!("Container ID: {MYSTIC}"),
-        ]),
-        usb(&[
-            "Serial: 7D8622120205",
-            "Container ID: {16680006-54AF-5C53-9C5F-FA63520F6604}",
         ]),
     ] {
         for (before, after, side) in [(&proven, &other, 1), (&other, &proven, 0)] {
@@ -873,25 +881,20 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
                 serial.2[1 - side] && !serial.2[side] && !serial.3,
                 "{other}"
             );
-            let container = row(&rows, "Container ID");
-            assert!(!container.2[side] && !container.3, "{other}");
         }
     }
     let bare = usb(&["Serial: 7D8622120205"]);
-    for (before, after, side) in [(&proven, &bare, 1), (&bare, &proven, 0)] {
+    for (before, after) in [(&proven, &bare), (&bare, &proven), (&bare, &bare)] {
         let rows = fields("USB DEVICES", before, after);
+        assert!(rows.iter().all(|(label, ..)| label != "Hardware ID"));
         let serial = row(&rows, "Serial");
-        assert_eq!(serial.1, Kind::Same);
-        assert!(serial.2[1 - side] && !serial.2[side] && !serial.3);
+        assert_eq!(
+            (serial.1, serial.2, serial.3),
+            (Kind::Same, [true, true], true)
+        );
     }
-    let hash_only = usb(&["Serial: 7D8622120205", &format!("Container ID: {MYSTIC}")]);
-    let rows = fields("USB DEVICES", &proven, &hash_only);
-    assert_eq!(row(&rows, "Serial").2, [true, true]);
-    assert_eq!(row(&rows, "Container ID").2, [true, true]);
     let hardware_0001 = "Hardware ID: USB\\VID_1462&PID_7D86&REV_0001";
     let hardware_0002 = "Hardware ID: USB\\VID_1462&PID_7D86&REV_0002";
-    let container = format!("Container ID: {MYSTIC}");
-    let other_container = "Container ID: {16680006-54AF-5C53-9C5F-FA63520F6604}";
     for (lines, shared) in [
         (
             vec!["Serial: 7D8622120205", hardware_0001, hardware_0002],
@@ -902,19 +905,11 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
             false,
         ),
         (
-            vec!["Serial: 7D8622120205", &container, other_container],
-            false,
-        ),
-        (
-            vec!["Serial: 7D8622120205", other_container, &container],
-            false,
-        ),
-        (
-            vec!["Serial: 7D8622120205", "Serial: 7D8622120206", &container],
-            false,
-        ),
-        (
-            vec!["Serial: 7D8622120206", "Serial: 7D8622120205", &container],
+            vec![
+                "Serial: 7D8622120205",
+                "Serial: 7D8622120206",
+                hardware_0001,
+            ],
             false,
         ),
         (
@@ -924,13 +919,9 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
         (
             vec![
                 "Serial: 7D8622120205",
-                &container,
-                &container.to_ascii_lowercase(),
+                "Serial: 7D8622120205",
+                hardware_0001,
             ],
-            true,
-        ),
-        (
-            vec!["Serial: 7D8622120205", "Serial: 7D8622120205", &container],
             true,
         ),
     ] {
@@ -943,16 +934,6 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
             "{lines:?}"
         );
     }
-    let conflicting = usb(&[&container, other_container]);
-    let rows = fields("USB DEVICES", &proven, &conflicting);
-    assert!(
-        rows.iter()
-            .filter(|(l, ..)| l == "Container ID")
-            .all(|(.., k, _)| !k[1])
-    );
-    let container_only = usb(&[&format!("Container ID: {MYSTIC}")]);
-    let rows = fields("USB DEVICES", &proven, &container_only);
-    assert_eq!(row(&rows, "Container ID").2, [true, true]);
     for hardware in [
         "USB\\VID_1462&PID_7E06&REV_0001",
         "USB\\VID_1462&PID_7E07&REV_0001",
@@ -965,6 +946,77 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
             "{hardware}"
         );
     }
+
+    let device = |name: &str, serial: &str, hardware: &str, container: &str, old: bool| {
+        let extra = if old {
+            format!("Hardware ID: {hardware}\nContainer ID: {container}\n")
+        } else {
+            String::new()
+        };
+        format!(
+            "Device: {name}\n{serial}\nDevice Manufacturer: Acme\nDevice Product: {name}\n{extra}"
+        )
+    };
+    let export = |old: bool| {
+        [
+            device(
+                "USB Input Device",
+                "Serial: 7D8622120205",
+                "USB\\VID_1462&PID_7D86&REV_0001",
+                "{16680006-54AF-5C53-9C5F-FA63520F6603}",
+                old,
+            ),
+            device(
+                "USB Keyboard",
+                "Serial: 4B72C9D1A0",
+                "USB\\VID_046D&PID_C33F&REV_0101",
+                "{6F2B91D4-3C7A-4E05-8B16-A9D2E47C3F58}",
+                old,
+            ),
+            device(
+                "USB Receiver",
+                "Serial (device): 83917A5E",
+                "USB\\VID_046D&PID_C52B&REV_1211",
+                "{4A8BC390-2586-4E71-B642-C37D90E51A28}",
+                old,
+            ),
+        ]
+        .join("----------------------------------------\n")
+    };
+    let verdicts = |before: &str, after: &str| {
+        difference("USB DEVICES", before, after)
+            .entities
+            .iter()
+            .flat_map(|e| {
+                e.fields.iter().map(|f| {
+                    (
+                        e.kind,
+                        f.label.clone(),
+                        f.kind,
+                        f.identifier,
+                        f.not_unique(),
+                    )
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let (old, new) = (export(true), export(false));
+    let rows = verdicts(&old, &new);
+    assert_eq!(rows, verdicts(&new, &new));
+    assert_eq!(rows, verdicts(&old, &old));
+    assert!(
+        rows.iter()
+            .all(|(entity, label, kind, ..)| *entity == Kind::Same
+                && *kind == Kind::Same
+                && !matches!(label.as_str(), "Hardware ID" | "Container ID"))
+    );
+    assert_eq!(rows.len(), 12);
+    assert_eq!(
+        rows.iter()
+            .filter(|(.., identifier, not_unique)| *identifier && !not_unique)
+            .count(),
+        2
+    );
 
     let raw = "65:75:69:2E:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:31";
     for (siblings, shared) in [
@@ -1006,14 +1058,10 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
         assert_eq!(row(&rows, "MAC").2, [group, group], "{mac}");
     }
 
-    for (path, instance) in [
-        ("ROOT\\DISPLAY\\0007", true),
-        (
-            "vmbus\\{11112222-3333-4444-8555-666677778888}\\3&AB12&0&01",
-            true,
-        ),
-        ("pci\\ven_10de&dev_2c02\\4&1987abcd&0&0008", true),
-        ("PCI\\VEN_10DE&DEV_2684", false),
+    for path in [
+        "ROOT\\DISPLAY\\0007",
+        "vmbus\\{11112222-3333-4444-8555-666677778888}\\3&AB12&0&01",
+        "pci\\ven_10de&dev_2c02\\4&1987abcd&0&0008",
     ] {
         for layout in [
             format!("GPU 0\n└── Acme GPU\n    └── {path}\n"),
@@ -1022,8 +1070,8 @@ fn shared_proof_stays_with_its_own_side_and_exact_syntax() {
             let parsed = parse(&format!("===== GPU INFO =====\n{layout}"), false).unwrap();
             let rows = &parsed.sections[0].entities[0].rows;
             assert_eq!(
-                rows.iter().any(|(l, v)| l == "Instance ID" && v == path),
-                instance,
+                rows,
+                &[("Model".to_owned(), "Acme GPU".to_owned())],
                 "{layout}"
             );
         }
@@ -1107,7 +1155,7 @@ MAC: 2C:3A:FD:51:7E:02 | IP: 10.0.0.1
 [Saved networks]
 Network: {NETWORK}
 ├── Profile GUID: {A71C3E52-90B4-4F6D-8C2A-3D5E7B1F9046}
-└── Gateway: 2C:3A:FD:51:7E:02
+└── Gateway MAC: 2C:3A:FD:51:7E:02
 ";
     let fill = |values: [&str; 13]| {
         [
@@ -1221,7 +1269,6 @@ Network: {NETWORK}
         "IP",
         "WinRE BCD",
         "ESP Partition",
-        "Gateway",
         "Windows AIK Hash",
     ];
     for (section, field) in &fields {
@@ -1280,6 +1327,7 @@ Network: {NETWORK}
         ("BOOT CONFIGURATION", "Embedded MAC"),
         ("TPM MODULES", "EK Copy Sha256 (NVRAM)"),
         ("ARP INFO/CACHE", "Profile GUID"),
+        ("ARP INFO/CACHE", "Gateway MAC"),
     ] {
         assert!(
             verdict(section, label)

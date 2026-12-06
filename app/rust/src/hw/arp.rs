@@ -101,7 +101,7 @@ fn append_saved_networks(out: &mut Out) {
                     network
                         .gateways
                         .iter()
-                        .map(|mac| ("Gateway", mac.as_str(), true)),
+                        .map(|mac| ("Gateway MAC", mac.as_str(), true)),
                 );
                 super::system::tree(out, &items);
             }
