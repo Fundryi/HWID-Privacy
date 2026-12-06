@@ -596,36 +596,90 @@ mod tests {
     fn repeated_identifier_values_count_once_per_section_and_unchanged_wins() {
         const MAC: &str = "00:E0:4C:68:1A:F3";
         const EK: &str = "9C41E7B28A5D03F6C1E94B7A2D8F0563E1B94C7A2F8D3065B1E7C49A2D5F8B30";
-        let side = |copy: &str, last_mac: &str| {
+        let side = |copy: &str, last_mac: &str, name: &str, blocks: bool| {
+            let shape = |text: String| {
+                if blocks {
+                    text
+                } else {
+                    crate::report::compare::combined_shape(&text)
+                }
+            };
             live(&[
                 (
+                    "SYSTEM INFORMATION",
+                    shape(format!(
+                        "Computer Name: {name}\n\
+                         Profile SID: S-1-5-21-2844193570-1457083921-3920175548-1001\n\
+                         ├── Path: C:\\Users\\Alex\n\
+                         └── Matches Machine SID: Yes\n"
+                    )),
+                ),
+                (
                     "BOOT CONFIGURATION",
-                    format!(
-                        "Boot GUID: {{3f2a91c4-7e10-11ef-b2d7-00e04c681af3}} | Embedded MAC: {MAC}\n\
-                         BCD Object GUID: {{8b0e5c27-7e10-11ef-b2d7-00e04c681af3}} | Embedded MAC: {MAC}\n\
-                         BCD Object GUID: {{9a1f6d38-7e10-11ef-b2d7-00e04c681af3}} | Embedded MAC: {MAC}\n\
-                         BCD Object GUID: {{ab207e49-7e10-11ef-b2d7-00e04c681af3}} | Embedded MAC: {last_mac}\n"
-                    ),
+                    shape(format!(
+                        "Boot GUID: {{3f2a91c4-7e10-11ef-b2d7-00e04c681af3}}\n\
+                         ├── Type: Windows Boot Loader\n\
+                         └── Embedded MAC: {MAC}\n\
+                         \n\
+                         BCD Object GUID: {{8b0e5c27-7e10-11ef-b2d7-00e04c681af3}}\n\
+                         └── Embedded MAC: {MAC}\n\
+                         \n\
+                         BCD Object GUID: {{9a1f6d38-7e10-11ef-b2d7-00e04c681af3}}\n\
+                         └── Embedded MAC: {MAC}\n\
+                         \n\
+                         BCD Object GUID: {{ab207e49-7e10-11ef-b2d7-00e04c681af3}}\n\
+                         └── Embedded MAC: {last_mac}\n"
+                    )),
                 ),
                 (
                     "TPM MODULES",
-                    format!("Sha256 Hash: {EK}\nEK Copy Sha256 (NVRAM): {copy}\n"),
+                    shape(format!(
+                        "Sha256 Hash: {EK}\nEK Copy Sha256 (NVRAM): {copy}\n└── Matches Current EK: Yes\n"
+                    )),
                 ),
             ])
         };
-        let before = side(EK, MAC);
-        let after = side(
-            &EK.to_ascii_lowercase().replace("9c41", "1d22"),
-            "00:E0:4C:68:1A:F4",
+        let build = |blocks: bool| {
+            let before = side(EK, MAC, "DESKTOP-7Q3M2KD", blocks);
+            let after = side(
+                &EK.to_ascii_lowercase().replace("9c41", "1d22"),
+                "00:E0:4C:68:1A:F4",
+                "DESKTOP-4HN8TQ1",
+                blocks,
+            );
+            let result = compare(&before, &after, Path::new("a"), Path::new("b"));
+            Table::new(&result, &before, &after)
+        };
+        let summary = |table: &Table| {
+            let rows: Vec<_> = table
+                .devices
+                .iter()
+                .flat_map(|d| &d.fields)
+                .map(|f| (f.label.clone(), f.kind, f.identifier, f.weak, f.not_unique))
+                .collect();
+            let sections: Vec<_> = table
+                .sections
+                .iter()
+                .map(|s| (s.row.counts, s.row.extras))
+                .collect();
+            (rows, sections, table.counts, table.extras)
+        };
+        let table = build(true);
+        assert_eq!(summary(&table), summary(&build(false)));
+        assert!(
+            table.devices[0]
+                .fields
+                .iter()
+                .any(|f| f.label == "Computer Name" && f.weak && f.kind == Kind::Changed)
         );
-        let result = compare(&before, &after, Path::new("a"), Path::new("b"));
-        let table = Table::new(&result, &before, &after);
-        let boot = &table.sections[0].row;
-        let tpm = &table.sections[1].row;
+        let system = &table.sections[0].row;
+        let boot = &table.sections[1].row;
+        let tpm = &table.sections[2].row;
+        assert_eq!(system.counts, [1, 0]);
         assert_eq!(boot.label, "BOOT CONFIGURATION");
         assert_eq!(boot.counts, [5, 0]);
         assert_eq!(tpm.counts, [1, 0]);
-        assert_eq!(table.counts, [6, 0]);
+        assert_eq!(table.counts, [7, 0]);
         let statuses: Vec<_> = table
             .devices
             .iter()
@@ -635,7 +689,7 @@ mod tests {
             .collect();
         assert_eq!(statuses.iter().filter(|k| **k == Kind::Changed).count(), 2);
         assert_eq!(statuses.len(), 6);
-        assert!(text::verdict(&table).starts_with("Spoof check: 0 of 6 unique IDs changed"));
+        assert!(text::verdict(&table).starts_with("Spoof check: 0 of 7 unique IDs changed"));
     }
 
     #[test]

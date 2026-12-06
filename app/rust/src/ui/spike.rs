@@ -752,10 +752,9 @@ fn main_replica() -> Vec<Node> {
 }
 
 /// The C# `UpdateResponsiveLayout` with the owner-approved DPI clamp (AD-37).
-fn responsive(form: &Form, client: Size) {
+fn responsive(form: &Form, _client: Size) {
     let s = |v| form.scale(v);
-    let sidebar = (client.w * theme::SIDEBAR_WIDTH_PERCENT / 100)
-        .clamp(s(theme::SIDEBAR_MIN_WIDTH), s(theme::SIDEBAR_MAX_WIDTH));
+    let sidebar = s(theme::SIDEBAR_MIN_WIDTH);
     let bar = if form.vscroll_visible(SIDEBAR) {
         dpi::metric(SM_CXVSCROLL, form.dpi())
     } else {
@@ -771,8 +770,7 @@ fn responsive(form: &Form, client: Size) {
         // C# parity: sidebarPanel.ClientSize.Width (scroll bar already excluded) minus the
         // scroll bar width again (SectionedViewForm.cs:650-651).
         let client_w = sidebar - side.margin.horizontal() - bar;
-        let item = (client_w - side.padding.horizontal() - bar - theme::SIDEBAR_ITEM_INSET)
-            .max(theme::SIDEBAR_ITEM_MIN_WIDTH);
+        let item = client_w - side.padding.horizontal() - bar - theme::SIDEBAR_ITEM_INSET;
         for c in side.children_mut() {
             c.size.w = item;
         }

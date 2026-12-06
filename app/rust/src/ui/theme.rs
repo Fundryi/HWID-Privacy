@@ -430,21 +430,15 @@ pub const BUTTON_BORDER_SIZE: i32 = 1;
 // ---------------------------------------------------------------------------------------------
 
 /// `DefaultWindowWidth` x `DefaultWindowHeight` (client).
-pub const MAIN_CLIENT_SIZE: Size = size(1040, 800);
+pub const MAIN_CLIENT_SIZE: Size = size(1090, 800);
 /// `MinimumWindowWidth` x `MinimumWindowHeight` (outer).
 pub const MAIN_MIN_SIZE: Size = size(900, 750);
-/// `SidebarMinWidth` (scaled by DPI, owner Q1).
-pub const SIDEBAR_MIN_WIDTH: i32 = 240;
-/// `SidebarMaxWidth` (scaled by DPI, owner Q1).
-pub const SIDEBAR_MAX_WIDTH: i32 = 360;
-/// `SidebarWidthPercentage`.
-pub const SIDEBAR_WIDTH_PERCENT: i32 = 28;
+/// Floor of the measured sidebar width, before the scroll bar (scaled by DPI).
+pub const SIDEBAR_MIN_WIDTH: i32 = 272;
 /// Sidebar panel padding.
 pub const SIDEBAR_PADDING: Pad = pad(0, 8, 0, 8);
 /// Sidebar item width = sidebar - margins - padding - scroll bar (once) - this inset (scaled).
 pub const SIDEBAR_ITEM_INSET: i32 = 12;
-/// Lower bound of the sidebar item width (scaled).
-pub const SIDEBAR_ITEM_MIN_WIDTH: i32 = 160;
 /// Sidebar title label height.
 pub const SIDEBAR_TITLE_HEIGHT: i32 = 34;
 /// Sidebar title label margin.
