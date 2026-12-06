@@ -201,7 +201,7 @@ fn collect(
                         "{name} is masked (Mask IDs was on when it was exported). {reason}"
                     )));
                 }
-                let ids = left.ids().iter().chain(right.ids()).cloned().collect();
+                let ids = left.mask_ids(&right);
                 let result = compare::compare_with(&left, &right, &before, &after, &list);
                 let table = table::Table::new(&result, &left, &right);
                 let live = sections.map(|current| {
