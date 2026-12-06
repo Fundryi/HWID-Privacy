@@ -103,7 +103,7 @@ fn append_saved_networks(out: &mut Out) {
                         .iter()
                         .map(|mac| ("Gateway", mac.as_str(), true)),
                 );
-                out.combined(&items);
+                super::system::tree(out, &items);
             }
         }
         Err(error) => {

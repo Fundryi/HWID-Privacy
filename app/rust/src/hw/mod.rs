@@ -119,8 +119,8 @@ enum DeepInformationStatus {
     },
     Unknown,
     Blocked {
-        names: String,
-        associated_games: Vec<String>,
+        names: Vec<String>,
+        associated_games: Vec<(String, Vec<String>)>,
     },
 }
 
@@ -208,18 +208,15 @@ impl Ctx {
                         if games.is_empty() {
                             names.push(entry.name.clone());
                             if !entry.games_sample.is_empty() {
-                                associated_games.push(format!(
-                                    "Associated games ({}; active title unknown): {}",
-                                    entry.name,
-                                    entry.games_sample.join(", ")
-                                ));
+                                associated_games
+                                    .push((entry.name.clone(), entry.games_sample.clone()));
                             }
                         } else {
                             names.push(format!("{} / {}", games.join(", "), entry.name));
                         }
                     }
                     DeepInformationStatus::Blocked {
-                        names: names.join(", "),
+                        names,
                         associated_games,
                     }
                 }

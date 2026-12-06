@@ -149,46 +149,88 @@ pub(super) fn append_anticheat(snapshot: &anticheat::Detection, out: &mut Out) {
             );
         }
         anticheat::Presence::Unknown => {
-            out.info("Anti-cheat", "Status unavailable").text(
-                "Hardware check may be less reliable. Optional driver reads are disabled because anti-cheat status could not be verified.",
-            );
+            out.info("Anti-cheat", "Status unavailable")
+                .text("Hardware check may be less reliable.")
+                .text(
+                    "Optional driver reads are disabled because anti-cheat status could not be verified.",
+                );
         }
         anticheat::Presence::Detected => {
-            let names = snapshot
+            let names: Vec<_> = snapshot
                 .detected
                 .iter()
-                .map(|entry| entry.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.info("Anti-cheat", &format!("Running or detected ({names})"))
-                .text("Hardware check may be less reliable while anti-cheat is active. Some hardware tools refuse to run.");
+                .map(|entry| entry.name.clone())
+                .collect();
+            fit_names(
+                out,
+                &format!("Anti-cheat: Running or detected ({})", names.join(", ")),
+                "Anti-cheat: Running or detected",
+                &names,
+            );
+            out.text("Hardware check may be less reliable while anti-cheat is active.")
+                .text("Some hardware tools refuse to run.");
             for entry in &snapshot.detected {
                 let category = match entry.gate {
                     anticheat::Gate::Must => "kernel anti-cheat",
                     anticheat::Gate::Should => "intrusive",
                     anticheat::Gate::Dont => "lightweight",
                 };
-                let evidence = entry
-                    .evidence
-                    .iter()
-                    .map(|hit| {
-                        let layer = match hit.layer {
-                            anticheat::Layer::Service => "service",
-                            anticheat::Layer::Driver => "loaded driver",
-                            anticheat::Layer::Process => "process",
-                            anticheat::Layer::Database => "database",
-                            anticheat::Layer::Worker => "worker",
-                        };
-                        format!("{layer}: {}", hit.matched_name)
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                out.info(
-                    "Anti-cheat evidence",
-                    &format!("{} ({category}); {evidence}", entry.name),
-                );
+                let parent = format!("{} ({category})", entry.name);
+                let mut items = vec![("Anti-cheat evidence", parent.as_str(), false)];
+                items.extend(entry.evidence.iter().map(|hit| {
+                    let layer = match hit.layer {
+                        anticheat::Layer::Service => "service",
+                        anticheat::Layer::Driver => "loaded driver",
+                        anticheat::Layer::Process => "process",
+                        anticheat::Layer::Database => "database",
+                        anticheat::Layer::Worker => "worker",
+                    };
+                    (layer, hit.matched_name.as_str(), false)
+                }));
+                tree(out, &items);
             }
         }
+    }
+}
+
+const LINE_WIDTH: usize = 96;
+
+pub(super) fn tree(out: &mut Out, items: &[(&str, &str, bool)]) {
+    let Some(((label, value, is_id), rest)) = items.split_first() else {
+        return;
+    };
+    out.info(label, value);
+    if *is_id {
+        out.id_value(value);
+    }
+    for (index, &(label, value, is_id)) in rest.iter().enumerate() {
+        out.text(&format!("{} {label}: {value}", branch(index, rest.len())));
+        if is_id {
+            out.id_value(value);
+        }
+    }
+}
+
+pub(super) fn tree_list(out: &mut Out, parent: &str, items: &[String]) {
+    out.text(parent);
+    for (index, item) in items.iter().enumerate() {
+        out.text(&format!("{} {item}", branch(index, items.len())));
+    }
+}
+
+pub(super) fn fit_names(out: &mut Out, line: &str, parent: &str, names: &[String]) {
+    if line.encode_utf16().count() <= LINE_WIDTH {
+        out.text(line);
+    } else {
+        tree_list(out, parent, names);
+    }
+}
+
+fn branch(index: usize, count: usize) -> &'static str {
+    if index + 1 == count {
+        "└──"
+    } else {
+        "├──"
     }
 }
 
@@ -375,11 +417,14 @@ fn append_profile(
             Err(error) => (format!("Unavailable ({error})"), false),
         };
     let matches = profile_match(key, domain, lookups);
-    out.combined(&[
-        ("Profile SID", key, true),
-        ("Path", &path, read),
-        ("Matches Machine SID", &matches, false),
-    ]);
+    tree(
+        out,
+        &[
+            ("Profile SID", key, true),
+            ("Path", &path, read),
+            ("Matches Machine SID", &matches, false),
+        ],
+    );
 }
 
 fn profile_sid(key: &str) -> &str {
@@ -537,7 +582,7 @@ fn append_duid(
     if let Some(created) = &duid.created {
         items.push(("Created", created, false));
     }
-    out.combined(&items);
+    tree(out, &items);
 }
 
 fn unavailable(out: &mut Out, label: &str, error: &win::Error) {
@@ -639,10 +684,19 @@ mod tests {
         let section = out.finish();
         assert_eq!(
             section.body,
-            "DHCPv6 DUID: 00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: No | Created: 2024-09-28\r\n\
-             DHCPv6 DUID: 00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: Yes (Realtek PCIe GbE Family Controller) | Created: 2024-09-28\r\n\
-             DHCPv6 DUID: 00-03-00-01-00-E0-4C-68-1A-F3 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: Unavailable (GetIfTable2 failed: 0x00000000 fabricated failure)\r\n\
-             DHCPv6 DUID: 00-01-00-06-FF-FF-FF-FF-00-E0-4C-68 | Created: 2136-02-07\r\n\
+            "DHCPv6 DUID: 00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3\r\n\
+             ├── Embedded MAC: 00:E0:4C:68:1A:F3\r\n\
+             ├── On This PC: No\r\n\
+             └── Created: 2024-09-28\r\n\
+             DHCPv6 DUID: 00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3\r\n\
+             ├── Embedded MAC: 00:E0:4C:68:1A:F3\r\n\
+             ├── On This PC: Yes (Realtek PCIe GbE Family Controller)\r\n\
+             └── Created: 2024-09-28\r\n\
+             DHCPv6 DUID: 00-03-00-01-00-E0-4C-68-1A-F3\r\n\
+             ├── Embedded MAC: 00:E0:4C:68:1A:F3\r\n\
+             └── On This PC: Unavailable (GetIfTable2 failed: 0x00000000 fabricated failure)\r\n\
+             DHCPv6 DUID: 00-01-00-06-FF-FF-FF-FF-00-E0-4C-68\r\n\
+             └── Created: 2136-02-07\r\n\
              DHCPv6 DUID: 00-04-11\r\n"
         );
         assert!(section.ids.iter().any(|id| id == "00:E0:4C:68:1A:F3"));

@@ -466,14 +466,20 @@ fn anticheat_guidance_preserves_bytes_sources_ids_and_export_context() {
     let clear = "Anti-cheat: No supported anti-cheat detected (snapshot only)\r\n";
     let unknown = concat!(
         "Anti-cheat: Status unavailable\r\n",
-        "Hardware check may be less reliable. Optional driver reads are disabled because anti-cheat status could not be verified.\r\n"
+        "Hardware check may be less reliable.\r\n",
+        "Optional driver reads are disabled because anti-cheat status could not be verified.\r\n"
     );
     let found = concat!(
         "Anti-cheat: Running or detected (Riot Vanguard, Hyperion / Byfron, Valve Anti-Cheat / VACnet)\r\n",
-        "Hardware check may be less reliable while anti-cheat is active. Some hardware tools refuse to run.\r\n",
-        "Anti-cheat evidence: Riot Vanguard (kernel anti-cheat); service: vgc; loaded driver: vgk.sys\r\n",
-        "Anti-cheat evidence: Hyperion / Byfron (intrusive); process: RobloxPlayerBeta.exe\r\n",
-        "Anti-cheat evidence: Valve Anti-Cheat / VACnet (lightweight); process: cs2.exe\r\n"
+        "Hardware check may be less reliable while anti-cheat is active.\r\n",
+        "Some hardware tools refuse to run.\r\n",
+        "Anti-cheat evidence: Riot Vanguard (kernel anti-cheat)\r\n",
+        "├── service: vgc\r\n",
+        "└── loaded driver: vgk.sys\r\n",
+        "Anti-cheat evidence: Hyperion / Byfron (intrusive)\r\n",
+        "└── process: RobloxPlayerBeta.exe\r\n",
+        "Anti-cheat evidence: Valve Anti-Cheat / VACnet (lightweight)\r\n",
+        "└── process: cs2.exe\r\n"
     );
     for (version, entries, failures, guidance) in [
         (Some(1), Vec::new(), Vec::new(), clear),
@@ -700,9 +706,9 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
                 failed_layers: vec![failure.clone()],
                 ..clear.clone()
             },
-            "Cannot read deep hardware data right now: Genshin Impact / miHoYo / HoYoverse Protect, Hyperion / Byfron is running.",
+            "Cannot read deep hardware data right now. Running:\r\n├── Genshin Impact / miHoYo / HoYoverse Protect\r\n└── Hyperion / Byfron\r\n",
             Some(
-                "SPD (driver): Skipped - anti-cheat detected (Genshin Impact / miHoYo / HoYoverse Protect, Hyperion / Byfron)",
+                "SPD (driver): Skipped - anti-cheat detected\r\n├── Genshin Impact / miHoYo / HoYoverse Protect\r\n└── Hyperion / Byfron\r\n",
             ),
         ),
         (
@@ -766,7 +772,7 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
             assert!(!section.body.contains("Honkai: Star Rail"));
             if section.body.contains("Hyperion") {
                 assert!(section.body.contains(
-                    "Associated games (Hyperion / Byfron; active title unknown): Roblox"
+                    "Associated games (Hyperion / Byfron; active title unknown):\r\n└── Roblox\r\n"
                 ));
                 assert!(!section.body.contains("Roblox / Hyperion"));
             }
@@ -777,6 +783,12 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
                 section.body.strip_prefix(&baseline.body)
             );
             assert!(full_report(std::slice::from_ref(&section)).contains(expected));
+            assert!(
+                section
+                    .body
+                    .lines()
+                    .all(|line| line.encode_utf16().count() <= 96)
+            );
             // A cached outcome is reused; no fresh detector or hardware-source call exists here.
             assert!(std::ptr::eq(
                 on.deep_information_status().unwrap(),
