@@ -26,12 +26,15 @@ pub mod storage;
 pub mod tbs;
 pub mod time;
 pub mod tpm;
+pub mod uefi;
 pub mod usbhub;
 pub mod wide;
 pub mod wmi;
 
 // Type-only coverage checks every enabled SDK feature without importing optional DLLs.
 const _: () = {
+    let _ =
+        std::mem::size_of::<windows::Wdk::System::SystemInformation::SYSTEM_INFORMATION_CLASS>();
     let _ = std::mem::size_of::<windows::Win32::Foundation::HANDLE>();
     let _ = std::mem::size_of::<windows::Win32::Devices::Bluetooth::BLUETOOTH_RADIO_INFO>();
     let _ = std::mem::size_of::<
@@ -69,6 +72,7 @@ const _: () = {
     let _ = std::mem::size_of::<windows::Win32::System::Time::TIME_ZONE_INFORMATION>();
     let _ = std::mem::size_of::<windows::Win32::System::TpmBaseServices::TBS_CONTEXT_PARAMS>();
     let _ = std::mem::size_of::<windows::Win32::System::Variant::VARIANT>();
+    let _ = std::mem::size_of::<windows::Win32::System::WindowsProgramming::HW_PROFILE_INFOW>();
     let _ = std::mem::size_of::<windows::Win32::System::Wmi::IWbemClassObject>();
     let _ = std::mem::size_of::<windows::Win32::UI::Controls::INITCOMMONCONTROLSEX>();
     let _ = std::mem::size_of::<windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT>();

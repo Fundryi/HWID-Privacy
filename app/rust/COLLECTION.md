@@ -12,7 +12,7 @@ Read this file first when changing collection or planning a new identifier. Ever
 
 - **Settings and startup updates.** Auto Update stores `check_updates_on_start` in `%LOCALAPPDATA%\HWIDChecker\settings.json`, with directory creation as needed. On startup, if the new file is absent, the legacy `HWIDChecker.settings.json` beside the exe is copied there before its old copy is deleted; migration failures are recorded without crashing. Existing new settings win. The default is off; enabling it only checks on start and shows the footer update notice. This setting does not change hardware collection or export locations.
 - **Administrator only.** The manifest requires elevation; the entrypoint also rejects a non-admin process before collection. A non-admin launch may start, but collection need not work; do not add non-admin fallbacks or change handles for that purpose. Each section below inherits this requirement. Prefer firmware tables, device protocol commands and descriptors when they preserve the existing information.
-- **15 parallel sections.** [Provider order and `Ctx`](src/hw/mod.rs), [collection](src/hw/collection.rs): all selected workers start before waiting, each with a 60-second deadline from its own start. Results return in app order. Timeout replaces that section with a timeout body; late results cannot replace it. Workers are detached, so abandoning a wait does not cancel an in-flight OS call.
+- **16 parallel sections.** [Provider order and `Ctx`](src/hw/mod.rs), [collection](src/hw/collection.rs): all selected workers start before waiting, each with a 60-second deadline from its own start. Results return in app order. Timeout replaces that section with a timeout body; late results cannot replace it. Workers are detached, so abandoning a wait does not cancel an in-flight OS call.
 - **Shared snapshots, per collection.** `Ctx` lazily caches the parsed RSMB SMBIOS table, a present-device instance-ID → first SetupAPI hardware-ID map, and a separate present-instance-ID set. Successes and failures are cached. The coordinator also acquires one bounded, read-only anti-cheat snapshot before starting providers; SYSTEM INFORMATION consumes that same snapshot. Unknown results are cached and never skip current hardware providers. Filtered collections still acquire the snapshot and record its layer errors in helper diagnostics. USB and Bluetooth also perform their own SetupAPI scans. WMI connections are cached per thread and namespace, not shared across workers.
 - **Values are source reports.** Firmware strings, driver replies and registry data do not prove uniqueness or authenticity. A Windows disk serial, controller serial, namespace ID, filesystem serial and partition GUID identify different layers. Preserve differing values with distinct labels.
 - **Identifier means marked, not necessarily unique.** The tables' **ID** column means the provider records the value in `Section.ids`. `Out::id`, `id_value`, or `combined` with `true` supplies that marking. Unmarked names, model/part codes and status text remain visible. All values passed to these writers stay in `Section.ids`, including placeholders. Masking applies to placeholders too.
@@ -73,7 +73,7 @@ Device ID
 --------------------------------------------------
 └── PHYSICALDRIVE0
     ├── Drive: C
-    │   └── Volume-SN: 7C29D4A6
+    │   └── Volume-SN: 7C29D4A6 | NTFS Serial: 3E81C05A7C29D4A6
     ├── Model: Samsung SSD 980 PRO 1TB
     ├── Serial: 0025_38C8_6B14_79A2.
     ├── NVMe Controller Serial: S5GXNF0R913742K
@@ -96,6 +96,7 @@ Device ID
 | Device ID / `PHYSICALDRIVE{n}` | Windows physical-device path with `\\.\` removed | No | Each WMI disk; null → `Unknown Device`. |
 | Drive | Associated drive letter, without colon | No | One pair per letter, sorted; empty pair when none. |
 | Volume-SN | Filesystem volume serial, uppercase hex | Yes | Each mapped volume; empty placeholder unmarked when no volumes. |
+| NTFS Serial | 64-bit NTFS volume serial from `FSCTL_GET_NTFS_VOLUME_DATA` (`VolumeSerialNumber`), 16 uppercase hex digits; the low 32 bits are the Volume-SN | Yes | Same line as Volume-SN, NTFS volumes on the native mapping path only (GENERIC_READ volume handle). Other file systems and the WMI fallback keep the line unchanged; a failed request is a diagnostic only. |
 | Model | Windows model string | No | Always; null → `Unknown Model`. |
 | Serial | Windows disk serial, trimmed | Yes | Always; null → `Unknown Serial`; empty stays empty. |
 | NVMe Controller Serial | Controller SN, stripped of outer space/NUL padding | Yes | NVMe Identify succeeds with a nonempty printable ASCII serial, excluding placeholders/repeated characters. A controller serial can legitimately repeat across namespaces. |
@@ -275,6 +276,45 @@ Accepted OEM labels (case-insensitive, trimmed): `serial`, `serial number`, `ser
 
 **AD:** 01–03, 09, 10, 46, 75, 76, 125. **Not built:** BIOS characteristics and type-45 associations/state — additional component context; typed decoding cost. Further WMI reduction — small latency gain; requires equality per field, never substitute table version for `SMBIOSBIOSVersion`.
 
+## BOOT CONFIGURATION
+
+[Provider](src/hw/boot.rs), [boot environment and UEFI variables](src/win/uefi.rs), [v1 GUID decode](src/hw/uuid.rs), [registry](src/win/registry.rs), [partition layout](src/win/storage.rs).
+
+```text
+Boot GUID: {1aa25000-7280-11ef-b2d7-00e04c681af3} | Type: Windows Boot Loader | Description: Windows 11 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: No | Created: 2024-09-14
+BCD Object GUID: {c41b7a52-6e04-11f0-9d3a-806e6f6e6963} | Type: Firmware Application | Description: Windows Boot Manager | Node: no network card | Created: 2025-07-31
+BCD Object GUID: {d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62} | Type: Windows Boot Loader | Description: Windows Recovery Environment
+BCD Object GUID: {4b9e2f71-8c30-4a5d-b617-e3a90d2c5f48} | Type: Device options | Description: Windows Recovery
+WinRE BCD: {d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62} | In BCD: Yes
+BootCurrent: Boot0003
+BootOrder: Boot0003, Boot0001
+Boot0003: Windows Boot Manager | ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35} | Disk: Disk 0, partition 1
+Boot0001: UEFI OS | ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35} | Disk: Disk 0, partition 1
+```
+
+| Label | Meaning | ID | Appears when |
+|---|---|---|---|
+| Boot GUID | `NtQuerySystemInformation(SystemBootEnvironmentInformation = 90)` BootIdentifier, lowercase braced; this is the `{current}` BCD loader object, so its `Type`/`Description` come from that object | Yes | Always first; `Unavailable ({reason})` on failure, `Unavailable (not present)` for an all-zero GUID. Type/Description only when the object exists in the loaded store. |
+| BCD Object GUID | Generated object in `HKLM\BCD00000000\Objects`, lowercase braced, registry order | Yes | Every object except the Boot GUID object and the fixed well-known identifiers (bootmgr, fwbootmgr, memdiag, ntldr, current, default, globalsettings, bootloadersettings, resumeloadersettings, hypervisorsettings, dbgsettings, kernel debugger settings, emssettings, badmemory, ramdiskoptions, setup EFI/PCAT/boot entry, OS/resume target templates, VHD boot options, VMBFS boot instance). `Unavailable (not present)` when none remain. |
+| Type | Object type code from `Description\Type`: Firmware/Windows Boot Manager, Windows Boot Loader, Resume from Hibernate, Windows Memory Tester, Windows Legacy OS Loader, Real-mode Boot Sector, Boot Application, Firmware Application, Device options; other codes `0xHHHHHHHH` | No | With each object line. |
+| Description | Element `12000004` (`Elements\12000004\Element`) | No | Element present. |
+| Embedded MAC | Node of a version-1 GUID (RFC 4122 variant), uppercase colon form; may be an adapter that is no longer installed | Yes | Version-1 GUID whose node is a unicast address. |
+| On This PC | `Yes ({adapter description})` when the node equals a current (`Win32_NetworkAdapter.MACAddress`) or permanent (`GetIfTable2`, joined by interface GUID) address of a present adapter, else `No` | No | With Embedded MAC; `Unavailable ({reason})` when the adapter list fails. |
+| Node | `no network card` for the `806E6F6E6963` marker, `random` for a multicast-bit node | No | Version-1 GUID without a usable MAC node. |
+| Created | UTC date of the 60-bit version-1 timestamp (100 ns since 1582-10-15); generation time, often the install day, not proof of it | No | Every version-1 GUID. Non-v1 GUIDs get no suffix. |
+| WinRE BCD | `WinreBCD/@id` in `System32\Recovery\ReAgent.xml` (UTF-8 or UTF-16), lowercase; a reference to the WinRE loader object, neutral in compare | Yes (masking) | File present; ` \| In BCD: Yes/No` against all store objects (`Unknown` when the store is unreadable). `Unavailable (ReAgent.xml not present)` / `Unavailable (not set)`. |
+| BootCurrent / BootOrder | EFI global variables (`{8BE4DF61-93CA-11D2-AA0D-00E098032B8C}`) as `Boot####` names | No | UEFI boot with readable variables. Not identifiers: the same numbers occur on many machines. |
+| Boot#### | `EFI_LOAD_OPTION` description for each BootOrder entry plus BootCurrent when it is not in the order | No | Per entry; `Unavailable ({reason})` when missing or malformed. Not an identifier. |
+| ESP Partition | Unique partition GUID from the first Hard Drive media node (type 4, subtype 1, GPT signature type 2), lowercase braced; the same GUID is a `Partition GUID` in DISK DRIVES, so it is neutral in compare | Yes (masking) | Entry has a GPT hard-drive node; network/USB vendor paths show only the description. |
+| Disk | `Disk {n}, partition {m}` from `IOCTL_DISK_GET_DRIVE_LAYOUT_EX` over `Win32_DiskDrive.Index` disks, or `Not found` | No | With ESP Partition. |
+| Firmware boot entries | `Unavailable (legacy BIOS boot)` from `GetFirmwareType`, or `Unavailable ({reason})` when the boot variables cannot be read | No | Replaces BootCurrent/BootOrder/Boot#### lines. |
+
+**Sources/order.** Boot GUID, generated BCD objects, WinRE, then firmware entries. The process enables `SeSystemEnvironmentPrivilege` once (not restored) before the first `GetFirmwareEnvironmentVariableExW`; nothing is written to BCD, firmware variables, registry or disks. Reasons map Win32 codes: access denied (5, 1300, 1314), not present (2, 3, 203, 1168), unsupported (1, 50, 120), malformed (parser), else `error 0xHHHHHHHH`.
+
+**Admin/timing/limits.** Admin required: `HKLM\BCD00000000` and firmware variables are denied otherwise. Verified elevated on the main PC (2026-12-06): Boot GUID equals `bcdedit /enum {current}`, the object list equals `bcdedit /enum all` minus well-known ids, and the ESP partition GUID matches a DISK DRIVES Partition GUID. Legacy BIOS, non-admin and non-v1 loader paths with an embedded MAC were not exercised on hardware (this PC's loader GUID is random; its firmware-application objects carry the no-network-card node).
+
+**Not built:** offline BCD stores on the ESP, Boot#### probing beyond BootOrder/BootCurrent, optional-data GUIDs inside load options (untyped), and `reagentc` cross-checks.
+
 ## SYSTEM INFORMATION
 
 [Provider](src/hw/system.rs), [registry](src/win/registry.rs), [firmware](src/win/firmware.rs), [time](src/win/time.rs), [anti-cheat detector](src/win/anticheat.rs).
@@ -431,6 +471,9 @@ TPM Firmware Version (SMBIOS): 0x00070055 0x11CB0000
 TPM Characteristics (SMBIOS): Configurable via OEM proprietary mechanism
 TPM Description (SMBIOS): Firmware TPM
 TPM Spec Version (TBS): 2.0
+Windows AIK Hash: 5B07E2C94A18D63F0E7A21C8B954D6F31A0C87E2D45B9F16C3E8A70B2D61F49C
+EK Copy Sha256 (NVRAM): 73A19D6C8F204BE592D37A06C4185F9B2E641C7A908D53F68B12E074A9C635D2 | Matches Current EK: Yes
+Random Seed Sha256 (NVRAM): Not present
 ```
 
 | Label | Meaning | ID | Appears when |
@@ -449,6 +492,9 @@ TPM Spec Version (TBS): 2.0
 | TPM Description (SMBIOS) | Optional firmware-published description | No | Meaningful valid string. |
 | TPM Spec Version (TBS) | TPM 1.2/2.0 from `Tbsi_GetDeviceInfo` | No | Always appended: version, `Not found`, or `Unavailable ({E})`. |
 | TPM Version Cross-check | Plain observation about SMBIOS/TBS disagreement | No | Within each rendered record when specification versions differ (`SMBIOS {major}.{minor} differs from TBS {major}.{minor}`) or TBS finds no TPM (`SMBIOS reports a TPM; TBS did not find one`). Never changes status or records a mismatch as an error. |
+| Windows AIK Hash | `HKLM\SYSTEM\CurrentControlSet\Services\TPM\WMI` `WindowsAIKHash`, uppercase hex for REG_BINARY, text as stored otherwise | Yes (masking; neutral in compare) | Always appended after the firmware lines; `Unavailable ({reason})` when absent or unreadable. |
+| EK Copy Sha256 (NVRAM) | SHA-256 of the UEFI variable `OfflineUniqueIDEKPub` (vendor `{EAEC226F-C9A3-477A-A826-DDC716CDC0E3}`), uppercase hex. The variable is the raw EK RSA modulus (256/384/512 bytes); it is hashed as PKCS#1 DER with exponent 65537, the same basis as `Sha256 Hash`. Other lengths hash the raw bytes | Yes | Always appended; ` \| Matches Current EK: Yes/No` (case-insensitive compare with `Sha256 Hash`) only when the section shows an EK hash; `Not present` when the variable is absent; `Unavailable ({reason})` on access or firmware failure. |
+| Random Seed Sha256 (NVRAM) | SHA-256 of the raw `OfflineUniqueIDRandomSeed` variable, uppercase hex | Yes | Always appended; `Not present` / `Unavailable ({reason})` as above. `UnlockIDCopy` is never read. |
 
 **Sources/order.** Status: first `Win32_Tpm` in `root\cimv2\Security\MicrosoftTpm` → PowerShell `Get-Tpm`. `IsEnabled`/`IsActivated` methods are read; only enabled controls the visible status. Missing/unsupported Boolean output can use the corresponding initial-state property; a returned nonzero TPM method code remains unknown. EK, only when enabled: Microsoft Platform Crypto Provider (`NCryptOpenStorageProvider`, `PCP_EKPUB`, `PCP_EKNVCERT`, `PCP_EKCERT`) plus crypt32 → full `Get-TpmEndorsementKeyInfo -Hash 'Sha256' | Format-List` fallback. Native path accepts RSA public blobs, hashes PKCS#1 DER, requires exactly one manufacturer certificate and at most one identical additional certificate, and rejects long/multiline issuer formatting. This preserves legacy encodings and ambiguous certificate behavior rather than inventing a different native result.
 
@@ -741,5 +787,5 @@ MAC: 02:41:67:93:A8:2C | IP: 198.51.100.26
 - **Raw SPD, PPIN, PCIe DSN, NIC EEPROM/NVM:** deferred, hardware-specific privileged interfaces and lifecycle/security costs; no generic universal manufacturing-ID guarantee.
 - **TPM private keys, provisioning/clearing, attestation and certificate-chain/key-binding validation:** this collection reports status/public EK metadata; it does not prove possession or trust. Native helper does not create a key.
 - **Remote Bluetooth/BLE device inventory or active network probing:** scope is local adapters and existing neighbor-cache state.
-- **Arbitrary UEFI variables, firmware-memory dumps in the normal report, EDID extension data beyond the product identity in MONITOR INFORMATION, and raw live DDC reads:** deferred or separate diagnostics/research; current firmware/EDID collection is explicitly scoped above. `--dump-raw-smbios` is a separate read-only diagnostic command, not a shown section field.
+- **Arbitrary UEFI variables (only BootCurrent, BootOrder, the Boot#### entries they name, and the TPM `OfflineUniqueIDEKPub`/`OfflineUniqueIDRandomSeed` copies are read; never `UnlockIDCopy`), firmware-memory dumps in the normal report, EDID extension data beyond the product identity in MONITOR INFORMATION, and raw live DDC reads:** deferred or separate diagnostics/research; current firmware/EDID collection is explicitly scoped above. `--dump-raw-smbios` is a separate read-only diagnostic command, not a shown section field.
 - **Universal CPU/GPU manufacturing serial:** available source fields are reported with their own semantics. ProcessorId/CPUID signature, GPU PNP IDs and DXGI LUID do not establish one.

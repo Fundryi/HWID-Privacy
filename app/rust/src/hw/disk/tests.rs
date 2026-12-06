@@ -258,8 +258,12 @@ fn disk_tree_text_and_identifier_records() {
             hardware_id: Some(("SCSI\\DiskNVMe_Example_2TB".into(), true)),
             failures: vec![],
             volumes: vec![
-                ("C".into(), "A1B2C3D4".into()),
-                ("F".into(), "79A34D81".into()),
+                (
+                    "C".into(),
+                    "A1B2C3D4".into(),
+                    Some("5E6F7A8BA1B2C3D4".into()),
+                ),
+                ("F".into(), "79A34D81".into(), None),
             ],
             details: vec![
                 (
@@ -303,6 +307,7 @@ fn disk_tree_text_and_identifier_records() {
     assert_eq!(section.body, expected["body"]);
     for value in [
         "A1B2C3D4",
+        "5E6F7A8BA1B2C3D4",
         "79A34D81",
         "S6P8NX0W418725",
         "S6Z2NS0W847261P",

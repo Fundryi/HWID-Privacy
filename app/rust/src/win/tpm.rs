@@ -170,6 +170,34 @@ pub(crate) fn rsa_public_hash(bytes: &[u8]) -> Result<String> {
     hash::sha256_bytes(&der[..size as usize])
 }
 
+pub fn modulus_sha256(modulus: &[u8]) -> Result<String> {
+    hash::sha256_bytes(&rsa_public_der(modulus))
+}
+
+fn rsa_public_der(modulus: &[u8]) -> Vec<u8> {
+    fn tlv(tag: u8, value: &[u8]) -> Vec<u8> {
+        let length = value.len();
+        let mut out = vec![tag];
+        match length {
+            0..0x80 => out.push(length as u8),
+            0x80..0x100 => out.extend([0x81, length as u8]),
+            _ => out.extend([0x82, (length >> 8) as u8, length as u8]),
+        }
+        out.extend(value);
+        out
+    }
+    fn integer(bytes: &[u8]) -> Vec<u8> {
+        let start = bytes.iter().position(|&b| b != 0).unwrap_or(bytes.len());
+        let mut value = Vec::with_capacity(bytes.len() - start + 1);
+        if bytes.get(start).is_none_or(|&b| b & 0x80 != 0) {
+            value.push(0);
+        }
+        value.extend(&bytes[start..]);
+        tlv(0x02, &value)
+    }
+    tlv(0x30, &[integer(modulus), integer(&[1, 0, 1])].concat())
+}
+
 fn certificates(provider: &Provider, name: PCWSTR) -> Result<Vec<Vec<u8>>> {
     let mut handle = [0u8; size_of::<usize>()];
     let mut size = handle.len() as u32;
@@ -346,4 +374,26 @@ fn run(op: &'static str, command: &str) -> Result<PowerShellOutput> {
         text: output.stdout,
         failure,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rsa_modulus_der_matches_pkcs1_layout() {
+        let mut modulus = vec![0xC3; 256];
+        modulus[255] = 0x29;
+        let der = rsa_public_der(&modulus);
+        assert_eq!(
+            der[..9],
+            [0x30, 0x82, 0x01, 0x0A, 0x02, 0x82, 0x01, 0x01, 0x00]
+        );
+        assert_eq!(der[9..265], modulus[..]);
+        assert_eq!(der[265..], [0x02, 0x03, 0x01, 0x00, 0x01]);
+        assert_eq!(
+            rsa_public_der(&[0x00, 0x5A]),
+            [0x30, 0x08, 0x02, 0x01, 0x5A, 0x02, 0x03, 0x01, 0x00, 0x01]
+        );
+    }
 }

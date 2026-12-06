@@ -16,6 +16,7 @@ pub(super) struct LogicalDrive {
     pub(super) physical: String,
     pub(super) letter: String,
     pub(super) serial: String,
+    pub(super) ntfs_serial: Option<String>,
 }
 
 /// Collects sorted volume mappings, retaining source and failure diagnostics.
@@ -37,10 +38,19 @@ pub(super) fn logical_drives(
         match storage::volume(letter) {
             Ok(Some(volume)) => {
                 sources.push("native (volumes)");
+                let ntfs_serial = match volume.ntfs_serial {
+                    Some(Ok(serial)) => Some(serial),
+                    Some(Err(error)) => {
+                        out.fallback_failed(&format!("NTFS serial {letter}:"), &error);
+                        None
+                    }
+                    None => None,
+                };
                 result.push(LogicalDrive {
                     physical: format!(r"\\.\PHYSICALDRIVE{}", volume.disk_number),
                     letter: letter.to_string(),
                     serial: volume.serial,
+                    ntfs_serial,
                 });
             }
             Ok(None) => {}
@@ -103,6 +113,7 @@ pub(super) fn logical_drive_wmi(letter: char) -> win::Result<Vec<LogicalDrive>> 
                 physical: disk.str("DeviceID").unwrap_or_else(|| "Unknown".into()),
                 letter: letter.to_string(),
                 serial: serial.clone(),
+                ntfs_serial: None,
             });
         }
     }

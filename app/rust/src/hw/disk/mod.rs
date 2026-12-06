@@ -28,7 +28,7 @@ struct DiskInfo {
     nvme_ids: Vec<(&'static str, String)>,
     firmware: String,
     hardware_id: Option<(String, bool)>,
-    volumes: Vec<(String, String)>,
+    volumes: Vec<(String, String, Option<String>)>,
     details: Vec<(String, String, bool)>,
     failures: Vec<String>,
 }
@@ -131,7 +131,7 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             volumes: volumes
                 .iter()
                 .filter(|v| v.physical == device_id)
-                .map(|v| (v.letter.clone(), v.serial.clone()))
+                .map(|v| (v.letter.clone(), v.serial.clone(), v.ntfs_serial.clone()))
                 .collect(),
             hardware_id: match &hardware_ids {
                 Ok(ids) => row

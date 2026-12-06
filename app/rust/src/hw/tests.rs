@@ -537,7 +537,7 @@ fn anticheat_guidance_preserves_bytes_sources_ids_and_export_context() {
             assert!(!diagnostics.contains("arbitrary enumeration string"));
         }
     }
-    assert_eq!(PROVIDERS.len(), 15);
+    assert_eq!(PROVIDERS.len(), 16);
 }
 
 #[test]

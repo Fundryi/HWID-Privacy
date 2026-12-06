@@ -4,6 +4,7 @@ pub mod arp;
 pub mod battery;
 pub mod bios;
 pub mod bluetooth;
+pub mod boot;
 pub mod chassis;
 pub mod cpu;
 pub mod disk;
@@ -15,6 +16,7 @@ pub mod ram;
 pub mod system;
 pub mod tpm;
 pub mod usb;
+pub mod uuid;
 
 mod collection;
 #[cfg(test)]
@@ -37,7 +39,7 @@ pub struct Provider {
 }
 
 // C# parity: HardwareInfoManager.cs:23-38.
-pub static PROVIDERS: [Provider; 15] = [
+pub static PROVIDERS: [Provider; 16] = [
     Provider {
         title: "DISK DRIVES",
         collect: disk::collect,
@@ -53,6 +55,10 @@ pub static PROVIDERS: [Provider; 15] = [
     Provider {
         title: "(SM)BIOS",
         collect: bios::collect,
+    },
+    Provider {
+        title: "BOOT CONFIGURATION",
+        collect: boot::collect,
     },
     Provider {
         title: "SYSTEM INFORMATION",

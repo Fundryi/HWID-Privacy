@@ -1,10 +1,12 @@
 //! TPM status and native endorsement-key fields, with legacy fallbacks.
 
 use crate::{
-    hw::{Ctx, first_ok},
+    hw::{Ctx, boot, first_ok},
     report::{Out, eq_ignore_case, trim_net},
-    win::{self, Error, firmware, tbs, tpm, wmi},
+    win::{self, Error, firmware, hash, registry, tbs, tpm, uefi, wmi},
 };
+
+const ERROR_UNSUPPORTED_TYPE: u32 = 1630;
 
 struct Info {
     present: Option<bool>,
@@ -20,10 +22,11 @@ struct Info {
 pub fn collect(ctx: &Ctx, out: &mut Out) -> win::Result<()> {
     let result = collect_status(out);
     append_firmware(ctx, out);
-    result
+    append_install_ids(result.as_ref().ok().and_then(Option::as_deref), out);
+    result.map(|_| ())
 }
 
-fn collect_status(out: &mut Out) -> win::Result<()> {
+fn collect_status(out: &mut Out) -> win::Result<Option<String>> {
     let info = match first_ok(
         out,
         "TPM information",
@@ -32,7 +35,7 @@ fn collect_status(out: &mut Out) -> win::Result<()> {
         Ok(info) => info,
         Err(error) => {
             out.text(&format!("Unable to retrieve TPM information: {error}"));
-            return Ok(());
+            return Ok(None);
         }
     };
     for error in &info.failures {
@@ -40,12 +43,12 @@ fn collect_status(out: &mut Out) -> win::Result<()> {
     }
     if info.present.is_none() {
         out.text("Unable to retrieve TPM information");
-        return Ok(());
+        return Ok(None);
     }
     if info.present == Some(false) {
         // C# parity: Hardware/TpmInfo.cs:224-228. A missing True match means OFF.
         out.text("TPM OFF");
-        return Ok(());
+        return Ok(None);
     }
     let enabled = match &info.enabled {
         Ok(enabled) => {
@@ -77,10 +80,11 @@ fn collect_status(out: &mut Out) -> win::Result<()> {
             out.info(label, value);
         }
     }
-    if enabled {
-        append_ek(out, info.source);
-    }
-    Ok(())
+    Ok(if enabled {
+        append_ek(out, info.source)
+    } else {
+        None
+    })
 }
 
 fn append_firmware(ctx: &Ctx, out: &mut Out) {
@@ -373,12 +377,18 @@ fn true_property(text: &str, name: &str) -> bool {
         })
 }
 
-fn append_ek(out: &mut Out, status_source: &str) {
+fn append_ek(out: &mut Out, status_source: &str) -> Option<String> {
+    let public_hash = |fields: &[(String, String)]| {
+        fields
+            .iter()
+            .find(|(name, _)| eq_ignore_case(name, "PublicKeyHash"))
+            .map(|(_, value)| value.clone())
+    };
     match tpm::native_ek() {
         Ok(fields) => {
             render_ek(out, &fields);
             out.source(&format!("{status_source} (status); NCrypt/crypt32 (EK)"));
-            return;
+            return public_hash(&fields);
         }
         Err(error) => {
             out.fallback_failed("Native EK", &error);
@@ -406,11 +416,80 @@ fn append_ek(out: &mut Out, status_source: &str) {
             } else {
                 // The status source may have been either WMI or PowerShell.
                 out.source(&format!("{status_source} (status); PowerShell (EK)"));
+                return public_hash(&fields);
             }
         }
         Err(error) => {
             out.fallback_failed("PowerShell EK", &error);
             out.text(&format!("Unable to retrieve TPM information: {error}"));
+        }
+    }
+    None
+}
+
+fn append_install_ids(current_ek_hash: Option<&str>, out: &mut Out) {
+    const TPM_WMI: &str = r"SYSTEM\CurrentControlSet\Services\TPM\WMI";
+    let aik = registry::read_binary(TPM_WMI, "WindowsAIKHash")
+        .map(|bytes| bytes.iter().map(|b| format!("{b:02X}")).collect::<String>())
+        .or_else(|error| {
+            if error.code == ERROR_UNSUPPORTED_TYPE {
+                registry::read_string(TPM_WMI, "WindowsAIKHash")
+            } else {
+                Err(error)
+            }
+        });
+    match aik {
+        Ok(value) if !value.is_empty() => {
+            out.id("Windows AIK Hash", &value);
+        }
+        Ok(_) => {
+            out.info("Windows AIK Hash", "Unavailable (empty)");
+        }
+        Err(error) => {
+            out.fallback_failed("WindowsAIKHash", &error);
+            out.info("Windows AIK Hash", &boot::unavailable(&error));
+        }
+    }
+    for (label, name) in [
+        ("EK Copy Sha256 (NVRAM)", "OfflineUniqueIDEKPub"),
+        ("Random Seed Sha256 (NVRAM)", "OfflineUniqueIDRandomSeed"),
+    ] {
+        let digest = |bytes: Vec<u8>| {
+            if name == "OfflineUniqueIDEKPub" && matches!(bytes.len(), 256 | 384 | 512) {
+                tpm::modulus_sha256(&bytes)
+            } else {
+                hash::sha256_bytes(&bytes)
+            }
+        };
+        match uefi::read_variable(name, uefi::MICROSOFT_TPM_OFFLINE_ID)
+            .and_then(|value| value.map(digest).transpose())
+        {
+            Ok(Some(digest)) => {
+                let digest = digest.to_ascii_uppercase();
+                match current_ek_hash.filter(|_| name == "OfflineUniqueIDEKPub") {
+                    Some(current) => {
+                        let matches = if eq_ignore_case(current, &digest) {
+                            "Yes"
+                        } else {
+                            "No"
+                        };
+                        out.combined(&[
+                            (label, &digest, true),
+                            ("Matches Current EK", matches, false),
+                        ]);
+                    }
+                    None => {
+                        out.id(label, &digest);
+                    }
+                }
+            }
+            Ok(None) => {
+                out.info(label, "Not present");
+            }
+            Err(error) => {
+                out.fallback_failed(name, &error);
+                out.info(label, &boot::unavailable(&error));
+            }
         }
     }
 }

@@ -23,10 +23,19 @@ pub(super) fn render_disks(out: &mut Out, disks: &[DiskInfo]) {
         if disk.volumes.is_empty() {
             out.text("    ├── Drive: ").text("    │   └── Volume-SN: ");
         }
-        for (letter, serial) in &disk.volumes {
+        for (letter, serial, ntfs_serial) in &disk.volumes {
             out.text(&format!("    ├── Drive: {letter}"));
-            out.text(&format!("    │   └── Volume-SN: {serial}"))
-                .id_value(serial);
+            match ntfs_serial {
+                Some(ntfs) => out
+                    .text(&format!(
+                        "    │   └── Volume-SN: {serial} | NTFS Serial: {ntfs}"
+                    ))
+                    .id_value(serial)
+                    .id_value(ntfs),
+                None => out
+                    .text(&format!("    │   └── Volume-SN: {serial}"))
+                    .id_value(serial),
+            };
         }
         out.text(&format!("    ├── Model: {}", disk.model));
         out.text(&format!("    ├── Serial: {}", disk.serial))
@@ -143,7 +152,10 @@ pub(super) fn identity_displayed(disk: &DiskInfo, value: &str) -> bool {
     same(&disk.serial)
         || disk.nvme_ids.iter().any(|(_, old)| same(old))
         || disk.details.iter().any(|(_, old, id)| *id && same(old))
-        || disk.volumes.iter().any(|(_, old)| same(old))
+        || disk
+            .volumes
+            .iter()
+            .any(|(_, old, ntfs)| same(old) || ntfs.as_deref().is_some_and(same))
         || disk
             .hardware_id
             .as_ref()
