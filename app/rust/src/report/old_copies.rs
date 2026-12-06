@@ -4,7 +4,7 @@ use crate::win::regscan::{self, Item, Stop, Walk};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 const MIN_CHARS: usize = 8;
 const LISTED: usize = 50;
@@ -36,6 +36,7 @@ pub struct OldValue {
 pub struct OldCopies {
     pub before_path: PathBuf,
     pub values: Vec<OldValue>,
+    pub unchecked: Vec<String>,
     pub walk: Option<Walk>,
 }
 
@@ -52,17 +53,22 @@ pub fn find(
                 .to_owned(),
         );
     }
-    let mut values = old_values(before, before_path, current);
+    let unchecked = unavailable_sections(current);
+    let mut values = old_values(before, before_path, current, &unchecked);
     if values.is_empty() {
         return Ok(OldCopies {
             before_path: before_path.to_owned(),
             values,
+            unchecked,
             walk: None,
         });
     }
-    let matcher = Matcher::new(values.iter().map(|value| needles(&value.value)));
-    let found = Mutex::new(Vec::<(usize, Location)>::new());
-    let visit = |item: &Item<'_>| {
+    let matcher = Arc::new(Matcher::new(
+        values.iter().map(|value| needles(&value.value)),
+    ));
+    let found = Arc::new(Mutex::new(Vec::<(usize, Location)>::new()));
+    let sink = found.clone();
+    let visit = move |item: &Item<'_>| {
         let mut hits = Vec::new();
         match *item {
             Item::Key { path, name } => {
@@ -104,7 +110,8 @@ pub fn find(
                         }
                     }
                 } else {
-                    matcher.byte_hits(data, &mut owners);
+                    let short = matches!(kind, 4 | 5 | 11) || kind == 3 && data.len() == 4;
+                    matcher.byte_hits(data, short, &mut owners);
                 }
                 for owner in dedup(owners) {
                     hits.push((owner, value_location(path, name, Place::ValueData)));
@@ -112,14 +119,14 @@ pub fn find(
             }
         }
         if !hits.is_empty() {
-            found
-                .lock()
+            sink.lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .extend(hits);
         }
     };
-    let walk = regscan::walk(cancel, progress, &visit);
-    for (owner, location) in found.into_inner().unwrap_or_else(PoisonError::into_inner) {
+    let walk = regscan::walk(cancel, progress, Arc::new(visit));
+    let found = std::mem::take(&mut *found.lock().unwrap_or_else(PoisonError::into_inner));
+    for (owner, location) in found {
         values[owner].copies.push(location);
     }
     for value in &mut values {
@@ -129,8 +136,23 @@ pub fn find(
     Ok(OldCopies {
         before_path: before_path.to_owned(),
         values,
+        unchecked,
         walk: Some(walk),
     })
+}
+
+fn unavailable_sections(current: &[Section]) -> Vec<String> {
+    current
+        .iter()
+        .filter(|section| {
+            section.body.trim() == "Loading..."
+                || section
+                    .body
+                    .lines()
+                    .any(|line| line.trim_start().starts_with("Error retrieving "))
+        })
+        .map(|section| section.title.to_owned())
+        .collect()
 }
 
 impl OldCopies {
@@ -139,10 +161,16 @@ impl OldCopies {
             "Old copies of changed IDs\r\nBefore: {}\r\n",
             self.before_path.display()
         );
+        let unchecked: String = self
+            .unchecked
+            .iter()
+            .map(|title| format!("Not checked: {title} (current values unavailable)\r\n"))
+            .collect();
         let Some(walk) = &self.walk else {
             text.push_str(
                 "No changed IDs: every identifier in the Before export is still current.\r\n",
             );
+            text.push_str(&unchecked);
             return text;
         };
         text.push_str(&format!(
@@ -178,6 +206,7 @@ impl OldCopies {
             )),
             None => {}
         }
+        text.push_str(&unchecked);
         let mut missing = Vec::new();
         for value in &self.values {
             if value.copies.is_empty() {
@@ -215,6 +244,62 @@ impl OldCopies {
         }
         text
     }
+
+    /// Every textual spelling the search used, in the shown, upper and lower case.
+    pub fn mask_values(&self) -> Vec<String> {
+        let mut forms: Vec<String> = self
+            .values
+            .iter()
+            .flat_map(|value| text_forms(&value.value))
+            .flat_map(|form| [form.to_uppercase(), form.to_lowercase(), form])
+            .collect();
+        forms.sort();
+        forms.dedup();
+        forms
+    }
+
+    /// The text with `ids` masked as whole tokens and every searched spelling masked anywhere,
+    /// in any letter case, including inside registry paths and key names.
+    pub fn to_masked_text(&self, ids: &[String]) -> String {
+        let mut all = ids.to_vec();
+        all.extend(self.mask_values());
+        let text = super::masked(&Section {
+            body: self.to_text(),
+            ids: all,
+            ..Section::default()
+        })
+        .body;
+        mask_anywhere(&text, &self.mask_values())
+    }
+}
+
+fn mask_anywhere(text: &str, forms: &[String]) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut hidden = vec![false; text.len()];
+    for form in forms {
+        let form = form.to_ascii_lowercase();
+        if form.is_empty() {
+            continue;
+        }
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(&form) {
+            let start = from + at;
+            hidden[start..start + form.len()].fill(true);
+            from = start + 1;
+            while !lower.is_char_boundary(from) {
+                from += 1;
+            }
+        }
+    }
+    text.char_indices()
+        .map(|(i, c)| {
+            if hidden[i] && c.is_ascii_alphanumeric() {
+                'X'
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 fn value_location(path: &str, name: &str, place: Place) -> Location {
@@ -239,7 +324,12 @@ fn identity_key(value: &str) -> String {
         .collect()
 }
 
-fn old_values(before: &Export, before_path: &Path, current: &[Section]) -> Vec<OldValue> {
+fn old_values(
+    before: &Export,
+    before_path: &Path,
+    current: &[Section],
+    unchecked: &[String],
+) -> Vec<OldValue> {
     let after = compare::from_sections(current, false);
     let comparison = compare::compare(before, &after, before_path, Path::new(""));
     let mut current_values: HashSet<String> = comparison
@@ -258,6 +348,12 @@ fn old_values(before: &Export, before_path: &Path, current: &[Section]) -> Vec<O
     let mut seen = HashSet::new();
     let mut values = Vec::new();
     for entity in &comparison.entities {
+        if unchecked
+            .iter()
+            .any(|title| super::eq_ignore_case(title, &entity.section))
+        {
+            continue;
+        }
         for field in &entity.fields {
             let Some(value) = field.before.as_deref().map(str::trim) else {
                 continue;
@@ -289,17 +385,28 @@ struct Needles {
     bytes: Vec<Vec<u8>>,
 }
 
-fn needles(value: &str) -> Needles {
+fn text_forms(value: &str) -> Vec<String> {
     let value = value.trim();
     let mut forms = vec![value.to_owned()];
-    let mut bytes = Vec::new();
-    if let Some(guid) = guid_bytes(value) {
-        forms.push(value.trim_matches(['{', '}']).to_owned());
-        bytes.push(guid.to_vec());
+    if guid_bytes(value).is_some() {
+        let bare = value.trim_matches(['{', '}']);
+        forms.extend([bare.to_owned(), format!("{{{bare}}}")]);
     }
     if let Some(mac) = mac_bytes(value) {
         let pairs: Vec<String> = mac.iter().map(|b| format!("{b:02X}")).collect();
         forms.extend([pairs.join(":"), pairs.join("-"), pairs.concat()]);
+    }
+    forms
+}
+
+fn needles(value: &str) -> Needles {
+    let value = value.trim();
+    let forms = text_forms(value);
+    let mut bytes = Vec::new();
+    if let Some(guid) = guid_bytes(value) {
+        bytes.push(guid.to_vec());
+    }
+    if let Some(mac) = mac_bytes(value) {
         bytes.push(mac.to_vec());
     }
     if let Some(sid) = sid_bytes(value) {
@@ -394,6 +501,12 @@ fn sid_bytes(value: &str) -> Option<Vec<u8>> {
 }
 
 fn hex_bytes(value: &str) -> Option<Vec<u8>> {
+    for separator in ['-', ':'] {
+        let parts: Vec<&str> = value.split(separator).collect();
+        if parts.len() >= 8 && parts.iter().all(|part| part.len() == 2) {
+            return hex_pairs(&parts.concat());
+        }
+    }
     let compact = match value.as_bytes() {
         [head @ .., b'-', _, _, _, _] if head.len() == 4 => value.replacen('-', "", 1),
         _ => value.to_owned(),
@@ -440,12 +553,12 @@ impl Matcher {
         );
     }
 
-    fn byte_hits(&self, data: &[u8], owners: &mut Vec<usize>) {
+    fn byte_hits(&self, data: &[u8], short: bool, owners: &mut Vec<usize>) {
         for (i, pair) in data.windows(2).enumerate() {
             let slot = &self.index[usize::from(pair[0]) | usize::from(pair[1]) << 8];
             for &n in slot {
                 let (needle, owner) = &self.bytes[n as usize];
-                if data[i..].starts_with(needle) {
+                if (short || needle.len() > MIN_NEEDLE_BYTES) && data[i..].starts_with(needle) {
                     owners.push(*owner);
                 }
             }
@@ -507,5 +620,66 @@ mod tests {
         assert!(set.bytes.contains(&utf16le("wd-wx41a93f7k2n")));
         assert!(set.bytes.contains(&b"WD-WX41A93F7K2N".to_vec()));
         assert_eq!(utf16le("Ab"), [0x41, 0, 0x62, 0]);
+        let set = needles("00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3");
+        assert!(set.bytes.contains(&vec![
+            0x00, 0x01, 0x00, 0x01, 0x2E, 0x8B, 0x41, 0x5C, 0x00, 0xE0, 0x4C, 0x68, 0x1A, 0xF3
+        ]));
+        let matcher = Matcher::new([needles("5E6F-7A8B")].into_iter());
+        let data = [0x01, 0x8B, 0x7A, 0x6F, 0x5E, 0x02];
+        let mut owners = Vec::new();
+        matcher.byte_hits(&data, false, &mut owners);
+        assert!(owners.is_empty());
+        matcher.byte_hits(&data[1..5], true, &mut owners);
+        assert_eq!(owners, [0]);
+    }
+
+    #[test]
+    fn masked_text_hides_every_searched_spelling() {
+        let copy = |path: &str| Location {
+            path: path.to_owned(),
+            place: Place::KeyName,
+            value: None,
+        };
+        let found = OldCopies {
+            before_path: PathBuf::from(r"C:\Exports\before.txt"),
+            values: vec![
+                OldValue {
+                    section: "SYSTEM INFORMATION".to_owned(),
+                    label: "Machine GUID".to_owned(),
+                    value: "7b2e4c19-5a3d-4f80-9c61-2e8d4a7b1f03".to_owned(),
+                    copies: vec![copy(r"HKLM\X\{7B2E4C19-5A3D-4F80-9C61-2E8D4A7B1F03}")],
+                },
+                OldValue {
+                    section: "NETWORK ADAPTERS (NIC's)".to_owned(),
+                    label: "MAC Address".to_owned(),
+                    value: "00:E0:4C:68:1A:F3".to_owned(),
+                    copies: vec![
+                        copy(r"HKLM\X\00-e0-4c-68-1a-f3"),
+                        copy(r"HKLM\X\Mac00E04C681aF3x"),
+                    ],
+                },
+                OldValue {
+                    section: "SYSTEM INFORMATION".to_owned(),
+                    label: "Machine SID".to_owned(),
+                    value: "S-1-5-21-2844193570-1457083921-3920175548".to_owned(),
+                    copies: vec![copy(r"HKU\s-1-5-21-2844193570-1457083921-3920175548-1001")],
+                },
+            ],
+            unchecked: Vec::new(),
+            walk: Some(Walk::default()),
+        };
+        let text = found.to_masked_text(&[]).to_ascii_lowercase();
+        for leak in [
+            "7b2e4c19",
+            "2e8d4a7b1f03",
+            "00e04c681af3",
+            "68-1a-f3",
+            "68:1a:f3",
+            "2844193570",
+        ] {
+            assert!(!text.contains(leak), "{leak} in {text}");
+        }
+        assert!(text.contains(r"hklm\x\{xxxxxxxx-"));
+        assert!(text.contains("-1001"));
     }
 }

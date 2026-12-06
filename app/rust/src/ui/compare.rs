@@ -256,6 +256,7 @@ fn show_result(
     }
     let before_path = before.to_path_buf();
     let (before, after) = (before.to_path_buf(), after.to_path_buf());
+    let old_copies_mask = mask.clone();
     let mask = Rc::new(move |text: String| match &mask {
         Some(ids) => {
             report::masked(&Section {
@@ -292,9 +293,13 @@ fn show_result(
             }
             Event::Worker(_) => {
                 match old_copies_result(form, &event) {
-                    Some(Ok(text)) => {
+                    Some(Ok(found)) => {
+                        let text = match &old_copies_mask {
+                            Some(ids) => found.to_masked_text(ids),
+                            None => found.to_text(),
+                        };
                         if let Err(error) =
-                            super::raw_view::show_text(form.hwnd(), "Old Copies", (*mask)(text))
+                            super::raw_view::show_text(form.hwnd(), "Old Copies", text)
                         {
                             window::show_error(form.hwnd(), &error.to_string(), "Old Copies Error");
                         }
@@ -323,7 +328,6 @@ fn search_old_copies(form: &Form, live: Arc<Live>, before: PathBuf, cancel: Arc<
         .spawn(move || {
             let result = win::catch_panic(|| {
                 report::old_copies::find(&live.before, &before, &live.current, &cancel, &|_| {})
-                    .map(|found| found.to_text())
             })
             .unwrap_or_else(Err);
             poster.post(OldCopiesResult(result));
@@ -340,9 +344,12 @@ fn search_old_copies(form: &Form, live: Arc<Live>, before: PathBuf, cancel: Arc<
     }
 }
 
-struct OldCopiesResult(Result<String, String>);
+struct OldCopiesResult(Result<report::old_copies::OldCopies, String>);
 
-fn old_copies_result(form: &Form, event: &Event) -> Option<Result<String, String>> {
+fn old_copies_result(
+    form: &Form,
+    event: &Event,
+) -> Option<Result<report::old_copies::OldCopies, String>> {
     let Event::Worker(value) = event else {
         return None;
     };
