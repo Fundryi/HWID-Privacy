@@ -55,7 +55,9 @@ try {
         }
     }
 
-    Invoke-Checked cargo @('build', '--profile', 'dist', '--locked')
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+    $remap = "target.x86_64-pc-windows-msvc.rustflags=['--remap-path-prefix=$cargoHome=cargo']"
+    Invoke-Checked cargo @('build', '--profile', 'dist', '--locked', '--config', $remap)
     $metadata = (Invoke-Checked cargo @('metadata', '--locked', '--no-deps', '--format-version', '1')) | ConvertFrom-Json
     $target = $metadata.target_directory
     if ($env:CARGO_BUILD_TARGET) { $target = Join-Path $target $env:CARGO_BUILD_TARGET }
