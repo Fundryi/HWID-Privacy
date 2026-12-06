@@ -1,7 +1,9 @@
+//! Read-only recursive registry walk over the loaded machine and user hives.
+
 use super::wide;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS,
@@ -14,6 +16,8 @@ use windows::core::{PCWSTR, PWSTR};
 
 pub const DEADLINE: Duration = Duration::from_secs(60);
 pub const MACHINE_ROOTS: [&str; 4] = ["SYSTEM", "SOFTWARE", "HARDWARE", "BCD00000000"];
+const GRACE: Duration = Duration::from_secs(1);
+const POLL: Duration = Duration::from_millis(50);
 const MAX_DATA_BYTES: usize = 16 * 1024 * 1024;
 const MAX_KEY_CHARS: usize = 256;
 const MAX_VALUE_NAME_CHARS: usize = 16384;
@@ -32,6 +36,8 @@ pub enum Item<'a> {
         data: &'a [u8],
     },
 }
+
+pub type Visit = dyn Fn(&Item<'_>) + Send + Sync;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
@@ -107,42 +113,29 @@ impl Drop for Key {
     }
 }
 
-struct Shared<'a> {
+struct Shared {
     queue: Mutex<(VecDeque<Task>, usize)>,
     ready: Condvar,
     idle: AtomicUsize,
+    running: AtomicUsize,
     keys: AtomicU64,
     values: AtomicU64,
     denied: AtomicU64,
     failed: AtomicU64,
-    stopped: Mutex<Option<Stop>>,
+    hives: AtomicUsize,
     halt: AtomicBool,
-    cancel: &'a AtomicBool,
-    deadline: Instant,
-    skip: Vec<String>,
-    progress: &'a (dyn Fn(u64) + Sync),
-    visit: &'a (dyn Fn(&Item<'_>) + Sync),
+    skip: OnceLock<Vec<String>>,
+    visit: Arc<Visit>,
 }
 
-impl Shared<'_> {
-    fn should_stop(&self) -> bool {
-        if self.halt.load(Ordering::Relaxed) {
-            return true;
-        }
-        let reason = if self.cancel.load(Ordering::Relaxed) {
-            Stop::Cancelled
-        } else if Instant::now() >= self.deadline {
-            Stop::Deadline
-        } else {
-            return false;
-        };
-        self.stopped
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_or_insert(reason);
+impl Shared {
+    fn halted(&self) -> bool {
+        self.halt.load(Ordering::Relaxed)
+    }
+
+    fn stop(&self) {
         self.halt.store(true, Ordering::Relaxed);
         self.ready.notify_all();
-        true
     }
 
     fn push(&self, task: Task) {
@@ -157,7 +150,7 @@ impl Shared<'_> {
     fn next(&self) -> Option<Task> {
         let mut state = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
-            if self.halt.load(Ordering::Relaxed) {
+            if self.halted() {
                 return None;
             }
             if let Some(task) = state.0.pop_front() {
@@ -187,12 +180,14 @@ impl Shared<'_> {
     }
 
     fn skipped(&self, path: &str) -> bool {
-        self.skip.iter().any(|skip| skip.eq_ignore_ascii_case(path))
+        self.skip
+            .get()
+            .is_some_and(|skip| skip.iter().any(|s| s.eq_ignore_ascii_case(path)))
     }
 }
 
-struct Worker<'s, 'a> {
-    shared: &'s Shared<'a>,
+struct Worker<'s> {
+    shared: &'s Shared,
     path: String,
     key_name: Vec<u16>,
     value_name: Vec<u16>,
@@ -201,11 +196,10 @@ struct Worker<'s, 'a> {
     values: u64,
     denied: u64,
     failed: u64,
-    unreported: u64,
 }
 
-impl<'s, 'a> Worker<'s, 'a> {
-    fn new(shared: &'s Shared<'a>) -> Self {
+impl<'s> Worker<'s> {
+    fn new(shared: &'s Shared) -> Self {
         Self {
             shared,
             path: String::new(),
@@ -216,7 +210,6 @@ impl<'s, 'a> Worker<'s, 'a> {
             values: 0,
             denied: 0,
             failed: 0,
-            unreported: 0,
         }
     }
 
@@ -256,16 +249,12 @@ impl<'s, 'a> Worker<'s, 'a> {
     }
 
     fn walk(&mut self, hive: Hive, key: &Key, depth: usize) {
-        if self.shared.should_stop() {
+        if self.shared.halted() {
             return;
         }
         self.keys += 1;
-        self.unreported += 1;
-        if self.unreported >= PROGRESS_STEP {
-            self.unreported = 0;
-            let total = self.shared.keys.fetch_add(self.keys, Ordering::Relaxed) + self.keys;
-            self.keys = 0;
-            (self.shared.progress)(total);
+        if self.keys >= PROGRESS_STEP {
+            self.flush();
         }
         let mut subkeys = 0_u32;
         let mut values = 0_u32;
@@ -296,10 +285,13 @@ impl<'s, 'a> Worker<'s, 'a> {
             self.data.resize(wanted, 0);
         }
         for index in 0..values {
+            if self.shared.halted() {
+                return;
+            }
             self.value(key, index);
         }
         for index in 0..subkeys {
-            if self.shared.should_stop() {
+            if self.shared.halted() {
                 return;
             }
             let mut length = self.key_name.len() as u32;
@@ -401,10 +393,13 @@ impl<'s, 'a> Worker<'s, 'a> {
     }
 }
 
-fn user_hives() -> Vec<String> {
+fn user_hives(shared: &Shared) -> Vec<String> {
     let mut names = Vec::new();
     let mut buffer = vec![0_u16; MAX_KEY_CHARS + 1];
     for index in 0.. {
+        if shared.halted() {
+            break;
+        }
         let mut length = buffer.len() as u32;
         // SAFETY: HKEY_USERS is predefined and buffer is writable for length UTF-16 units.
         let status = unsafe {
@@ -433,15 +428,27 @@ fn user_hives() -> Vec<String> {
     names
 }
 
-pub fn walk(
-    cancel: &AtomicBool,
-    progress: &(dyn Fn(u64) + Sync),
-    visit: &(dyn Fn(&Item<'_>) + Sync),
-) -> Walk {
-    let started = Instant::now();
-    let users = user_hives();
+fn spawn(shared: &Arc<Shared>, name: &str, body: impl FnOnce(&Shared) + Send + 'static) {
+    shared.running.fetch_add(1, Ordering::SeqCst);
+    let owned = shared.clone();
+    let spawned = std::thread::Builder::new()
+        .name(name.to_owned())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || {
+            body(&owned);
+            owned.running.fetch_sub(1, Ordering::SeqCst);
+        });
+    if let Err(error) = spawned {
+        shared.running.fetch_sub(1, Ordering::SeqCst);
+        super::record(super::Error::msg("regscan thread", error.to_string()));
+    }
+}
+
+fn coordinate(shared: &Arc<Shared>) {
+    let users = user_hives(shared);
+    shared.hives.store(users.len(), Ordering::Relaxed);
     for name in &users {
-        visit(&Item::Key { path: "HKU", name });
+        (shared.visit)(&Item::Key { path: "HKU", name });
     }
     let mut skip = vec![r"HKLM\SYSTEM\CurrentControlSet".to_owned()];
     if users.iter().any(|name| name == ".DEFAULT") {
@@ -452,53 +459,71 @@ pub fn walk(
             skip.push(format!(r"HKU\{owner}\Software\Classes"));
         }
     }
-    let mut tasks: VecDeque<Task> = MACHINE_ROOTS
+    let user_tasks: Vec<Task> = users
         .iter()
-        .map(|root| Task {
-            hive: Hive::Machine,
-            relative: (*root).to_owned(),
+        .filter(|name| !skip.iter().any(|s| s == &format!(r"HKU\{name}")))
+        .map(|name| Task {
+            hive: Hive::Users,
+            relative: name.clone(),
         })
         .collect();
-    tasks.extend(
-        users
-            .iter()
-            .filter(|name| !skip.iter().any(|s| s == &format!(r"HKU\{name}")))
-            .map(|name| Task {
-                hive: Hive::Users,
-                relative: name.clone(),
-            }),
-    );
-    let shared = Shared {
-        queue: Mutex::new((tasks, 0)),
+    let _ = shared.skip.set(skip);
+    {
+        let mut queue = shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.0.extend(MACHINE_ROOTS.iter().map(|root| Task {
+            hive: Hive::Machine,
+            relative: (*root).to_owned(),
+        }));
+        queue.0.extend(user_tasks);
+    }
+    let threads = std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .clamp(2, 16);
+    for _ in 0..threads {
+        spawn(shared, "regscan", |shared| Worker::new(shared).run());
+    }
+}
+
+/// Walks HKLM\SYSTEM, SOFTWARE, HARDWARE, BCD00000000 and every loaded HKU hive read-only.
+/// Returns by the deadline plus a short grace even when a worker is stuck in a registry call.
+pub fn walk(cancel: &AtomicBool, progress: &(dyn Fn(u64) + Sync), visit: Arc<Visit>) -> Walk {
+    let started = Instant::now();
+    let shared = Arc::new(Shared {
+        queue: Mutex::new((VecDeque::new(), 0)),
         ready: Condvar::new(),
         idle: AtomicUsize::new(0),
+        running: AtomicUsize::new(0),
         keys: AtomicU64::new(0),
         values: AtomicU64::new(0),
         denied: AtomicU64::new(0),
         failed: AtomicU64::new(0),
-        stopped: Mutex::new(None),
+        hives: AtomicUsize::new(0),
         halt: AtomicBool::new(false),
-        cancel,
-        deadline: started + DEADLINE,
-        skip,
-        progress,
+        skip: OnceLock::new(),
         visit,
-    };
-    let threads = std::thread::available_parallelism()
-        .map_or(4, usize::from)
-        .clamp(2, 16);
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            let shared = &shared;
-            let spawned = std::thread::Builder::new()
-                .name("regscan".into())
-                .stack_size(8 * 1024 * 1024)
-                .spawn_scoped(scope, move || Worker::new(shared).run());
-            if let Err(error) = spawned {
-                super::record(super::Error::msg("regscan worker", error.to_string()));
-            }
-        }
     });
+    let coordinator = shared.clone();
+    spawn(&shared, "regscan hives", move |_| coordinate(&coordinator));
+    let mut stopped = None;
+    let mut halted_at = None;
+    while shared.running.load(Ordering::SeqCst) > 0 {
+        if let Some(at) = halted_at {
+            if Instant::now().duration_since(at) >= GRACE {
+                break;
+            }
+        } else if cancel.load(Ordering::Relaxed) {
+            stopped = Some(Stop::Cancelled);
+        } else if started.elapsed() >= DEADLINE {
+            stopped = Some(Stop::Deadline);
+        }
+        if stopped.is_some() && halted_at.is_none() {
+            shared.stop();
+            halted_at = Some(Instant::now());
+        }
+        progress(shared.keys.load(Ordering::Relaxed));
+        std::thread::sleep(POLL);
+    }
+    shared.stop();
     let keys = shared.keys.load(Ordering::Relaxed);
     progress(keys);
     Walk {
@@ -506,11 +531,8 @@ pub fn walk(
         values: shared.values.load(Ordering::Relaxed),
         denied: shared.denied.load(Ordering::Relaxed),
         failed: shared.failed.load(Ordering::Relaxed),
-        hives: users.len(),
+        hives: shared.hives.load(Ordering::Relaxed),
         elapsed: started.elapsed(),
-        stopped: *shared
-            .stopped
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner),
+        stopped,
     }
 }

@@ -53,8 +53,10 @@ fn main() -> ExitCode {
         if !win::security::is_admin() {
             return Err("HWIDChecker requires administrator privileges.".to_owned());
         }
-        hwidchecker::update::cleanup_old_executables();
-        win::pawnio::recover();
+        if !args.iter().any(|arg| arg == "--old-copies") {
+            hwidchecker::update::cleanup_old_executables();
+            win::pawnio::recover();
+        }
         parse_options(args.iter().cloned()).and_then(run)
     };
     let result = if switch_mode {
@@ -229,10 +231,7 @@ fn run(options: Options) -> Result<(), String> {
         }
         Mode::OldCopies(before_path, path) => {
             let before = report::compare::read(&before_path).map_err(|e| e.message().to_owned())?;
-            let collection_options = hw::CollectionOptions {
-                deep_hardware_information: settings::Settings::load().deep_hardware_information(),
-            };
-            let sections = hw::collect_all_with_options(None, &|_, _| {}, collection_options);
+            let sections = hw::collect_all(None, &|_, _| {});
             let result = report::old_copies::find(
                 &before,
                 &before_path,
