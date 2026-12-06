@@ -143,6 +143,11 @@ fn parse(text: &str, json: bool) -> Result<Export, serde_json::Error> {
     parse_with(text, json, &SharedList::built_in())
 }
 
+#[cfg(test)]
+pub(crate) fn read_text(text: &str) -> Export {
+    parse(text, false).expect("text exports always parse")
+}
+
 fn parse_with(text: &str, json: bool, list: &SharedList) -> Result<Export, serde_json::Error> {
     let mut export = Export::default();
     if json {
@@ -190,9 +195,25 @@ fn parse_with(text: &str, json: bool, list: &SharedList) -> Result<Export, serde
 }
 
 impl Export {
-    /// All source identifiers, including IDs embedded inside a larger displayed value.
+    #[cfg(test)]
     pub(crate) fn ids(&self) -> &[String] {
         &self.ids
+    }
+
+    pub(crate) fn mask_ids(&self, other: &Export) -> Vec<String> {
+        let mut ids: Vec<String> = self.ids.iter().chain(&other.ids).cloned().collect();
+        for section in self.sections.iter().chain(&other.sections) {
+            for entity in section.entities.iter().chain([&section.header]) {
+                ids.extend(
+                    entity
+                        .rows
+                        .iter()
+                        .filter(|(label, value)| identifier_label(label) && usable(value))
+                        .map(|(_, value)| value.clone()),
+                );
+            }
+        }
+        ids
     }
 
     /// Whether parsing found any hardware values (also used for the live snapshot).
