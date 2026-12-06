@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 pub(crate) mod shared;
+pub(crate) mod weak;
 
 /// Comparison retains its wider not-unique rule, independent of display and masking.
 pub(crate) fn generic_value(value: &str) -> bool {
@@ -14,6 +15,9 @@ pub(crate) fn generic_value(value: &str) -> bool {
         return true;
     }
     let value = value.trim().to_ascii_lowercase();
+    if value == "not present" {
+        return true;
+    }
     if let Some(payload) = value.strip_prefix("gpu-") {
         return generic_value(payload);
     }
@@ -844,7 +848,7 @@ fn usable(value: &str) -> bool {
     !generic_value(value)
 }
 
-fn identifier_label(label: &str) -> bool {
+pub(crate) fn identifier_label(label: &str) -> bool {
     let label = label.trim().to_ascii_lowercase();
     identity_weight(&label) >= 80
         || matches!(
@@ -858,6 +862,14 @@ fn identifier_label(label: &str) -> bool {
                 | "windows product key"
                 | "instance id"
                 | "battery unique id"
+                | "computer name"
+                | "machine sid"
+                | "profile sid"
+                | "sqm machine id"
+                | "windows update client id"
+                | "dhcpv6 duid"
+                | "ek copy sha256 (nvram)"
+                | "random seed sha256 (nvram)"
         )
         || label.contains("asset tag")
         || label == "sku"
@@ -872,7 +884,9 @@ fn identity_weight(label: &str) -> u32 {
         0
     } else if label.contains("serial")
         || label.starts_with("mac") && !label.starts_with("machine")
-        || label.contains(" mac")
+        || label
+            .match_indices(" mac")
+            .any(|(i, _)| !label[i..].starts_with(" machine"))
         || label == "pdi"
         || label.contains("eui-64")
         || label.contains("wwn")

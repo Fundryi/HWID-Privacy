@@ -24,11 +24,12 @@ pub(crate) struct Row {
     pub kind: Kind,
     pub identifier: bool,
     pub not_unique: bool,
+    pub weak: bool,
     pub generic: [bool; 2],
     pub flat: bool,
     pub expanded: bool,
     pub counts: [usize; 2],
-    pub extras: [usize; 4],
+    pub extras: [usize; 5],
     pub unchanged: Option<usize>,
 }
 
@@ -44,11 +45,12 @@ impl Row {
             kind: Kind::Same,
             identifier: false,
             not_unique: false,
+            weak: false,
             generic: [false; 2],
             flat: false,
             expanded: false,
             counts: [0; 2],
-            extras: [0; 4],
+            extras: [0; 5],
             unchanged: None,
         }
     }
@@ -84,7 +86,7 @@ pub struct Table {
     notice: Option<String>,
     pub(crate) all: bool,
     pub(crate) counts: [usize; 2],
-    pub(crate) extras: [usize; 4],
+    pub(crate) extras: [usize; 5],
     pub(crate) filters: [bool; 4],
     pub(crate) shared_list: String,
 }
@@ -96,6 +98,14 @@ impl Table {
             .iter()
             .flat_map(|device| &device.fields)
             .map(|row| [row.before.as_str(), row.after.as_str()])
+    }
+
+    pub(crate) fn has_lost_ids(&self) -> bool {
+        self.devices.iter().flat_map(|d| &d.fields).any(|f| {
+            matches!(f.kind, Kind::Changed | Kind::Removed)
+                && !f.not_unique
+                && (f.identifier || crate::report::compare::identifier_label(&f.label))
+        })
     }
 
     pub(crate) fn verdicts(&self) -> bool {
@@ -114,7 +124,7 @@ impl Table {
             notice: result.warning.clone(),
             all: false,
             counts: [0; 2],
-            extras: [0; 4],
+            extras: [0; 5],
             filters: [true, true, false, false],
             shared_list: result.shared_list.clone(),
         };
@@ -163,6 +173,10 @@ impl Table {
                     field.kind = f.kind;
                     field.identifier = f.identifier;
                     field.not_unique = f.not_unique();
+                    field.weak = f.identifier
+                        && !field.not_unique
+                        && crate::report::compare::weak::reason(&entity.section, &f.label)
+                            .is_some();
                     field.generic = [
                         f.known_shared[0]
                             || f.before
@@ -197,7 +211,16 @@ impl Table {
                 if table.notice.is_none() && field.not_unique {
                     row.extras[0] += 1;
                 }
-                if table.notice.is_none() && field.identifier && !field.not_unique {
+                if table.notice.is_none() && field.weak {
+                    match field.kind {
+                        Kind::Same => row.extras[4] += 1,
+                        Kind::Changed => {
+                            row.counts[1] += 1;
+                            table.sections[section].row.counts[1] += 1;
+                        }
+                        _ => {}
+                    }
+                } else if table.notice.is_none() && field.identifier && !field.not_unique {
                     let count = match field.kind {
                         Kind::Same => Some(0),
                         Kind::Changed => Some(1),
@@ -476,4 +499,63 @@ fn trailing_position(heading: &str) -> &str {
         .last()
         .map(|(i, _)| i);
     start.map_or(heading, |i| &heading[i..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::report::compare::{compare, from_sections};
+    use std::path::Path;
+
+    #[test]
+    fn weak_rows_have_their_own_status_and_stay_out_of_the_spoof_counts() {
+        let table = |before: &str, after: &str| {
+            let side = |name: &str, product: &str| {
+                from_sections(
+                    &[Section {
+                        title: "SYSTEM INFORMATION",
+                        body: format!(
+                            "Computer Name: {name}\nMachine SID: S-1-5-21-2844193570-1457083921-3920175548\n{product}: 00330-80000-00000-AB719\n"
+                        ),
+                        ..Section::default()
+                    }],
+                    false,
+                )
+            };
+            let (before, after) = (
+                side(before, "Serial Number (Product ID)"),
+                side(after, "Product ID"),
+            );
+            let result = compare(&before, &after, Path::new("a"), Path::new("b"));
+            Table::new(&result, &before, &after)
+        };
+        let row = |table: &Table| {
+            let field = table.devices[0]
+                .fields
+                .iter()
+                .find(|f| f.label == "Computer Name")
+                .unwrap()
+                .clone();
+            let words = text::export(table, Path::new("a"), Path::new("b"), &|s| s);
+            (field, words)
+        };
+
+        let same = table("DESKTOP-7Q3M2KD", "DESKTOP-7Q3M2KD");
+        let (field, words) = row(&same);
+        assert!(field.weak && field.identifier && !field.not_unique);
+        assert_eq!(same.counts, [1, 0]);
+        assert_eq!(same.devices[0].group.row.extras[4], 2);
+        assert!(words.contains("  weak      Computer Name"), "{words}");
+        assert!(words.contains("  weak      Product ID"), "{words}");
+        assert!(words.contains("  unchanged Machine SID"), "{words}");
+        assert!(same.includes(&same.devices[0], &field));
+
+        let changed = table("DESKTOP-7Q3M2KD", "DESKTOP-4HN8TQ1");
+        let (field, words) = row(&changed);
+        assert!(field.weak && field.kind == Kind::Changed);
+        assert_eq!(changed.counts, [1, 0]);
+        assert_eq!(changed.devices[0].group.row.counts, [1, 1]);
+        assert_eq!(changed.devices[0].group.row.extras[4], 1);
+        assert!(words.contains("  changed   Computer Name"), "{words}");
+    }
 }

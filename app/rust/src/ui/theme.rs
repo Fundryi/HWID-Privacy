@@ -371,6 +371,8 @@ pub mod glyph {
     pub const HISTORY: char = '\u{E81C}';
     /// `Copy`: Copy section.
     pub const COPY: char = '\u{E8C8}';
+    /// `Search`: compare Old copies.
+    pub const SEARCH: char = '\u{E721}';
     /// `StatusCircleRing`: the circle under every message box symbol (the symbols are drawn
     /// stacked on it).
     pub const STATUS_RING: char = '\u{F138}';
@@ -549,6 +551,7 @@ pub(crate) const COMPARE_SAFE: Color = Color::hex(0xA7F3D0);
 pub(crate) const COMPARE_SAFE_BORDER: Color = Color::hex(0x3F6052);
 pub(crate) const COMPARE_CHANGED_FILL: Color = Color::hex(0x192E23);
 pub(crate) const COMPARE_SAME_FILL: Color = Color::hex(0x311E21);
+pub(crate) const COMPARE_WEAK_FILL: Color = Color::hex(0x322C16);
 pub(crate) const COMPARE_ADDED_FILL: Color = Color::hex(0x1C2634);
 pub(crate) const COMPARE_REMOVED_FILL: Color = Color::hex(0x202024);
 pub(crate) const COMPARE_MOVED_FILL: Color = Color::hex(0x222226);
