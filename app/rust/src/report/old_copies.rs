@@ -1,6 +1,5 @@
-
 use super::Section;
-use super::compare::{self, Export, FieldChange, Kind};
+use super::compare::{self, Export};
 use crate::win::regscan::{self, Item, Stop, Walk};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -240,18 +239,6 @@ fn identity_key(value: &str) -> String {
         .collect()
 }
 
-fn identifier_label(label: &str) -> bool {
-    FieldChange {
-        label: label.to_owned(),
-        before: Some(String::new()),
-        after: None,
-        kind: Kind::Removed,
-        identifier: false,
-        known_shared: [true, true],
-    }
-    .not_unique()
-}
-
 fn old_values(before: &Export, before_path: &Path, current: &[Section]) -> Vec<OldValue> {
     let after = compare::from_sections(current, false);
     let comparison = compare::compare(before, &after, before_path, Path::new(""));
@@ -276,7 +263,7 @@ fn old_values(before: &Export, before_path: &Path, current: &[Section]) -> Vec<O
                 continue;
             };
             let key = identity_key(value);
-            if !(field.identifier || identifier_label(&field.label))
+            if !(field.identifier || compare::identifier_label(&field.label))
                 || field.known_shared[0]
                 || compare::generic_value(value)
                 || value.chars().count() < MIN_CHARS

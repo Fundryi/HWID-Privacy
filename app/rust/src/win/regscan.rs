@@ -1,4 +1,3 @@
-
 use super::wide;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};

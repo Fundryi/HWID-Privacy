@@ -25,7 +25,7 @@ pub fn show(owner: HWND, mask: bool, options: hw::CollectionOptions) {
         // The owner closed (or the app quit) while collecting: nothing is left to show on.
         None => return,
     };
-    if let Err(error) = show_report(owner, report) {
+    if let Err(error) = show_text(owner, TITLE, report) {
         debug_error(owner, &error.to_string());
     }
 }
@@ -98,10 +98,10 @@ fn collect(
 }
 
 /// Shows `report` in the modal Old View form (`SectionedViewForm.cs:836-858`).
-fn show_report(owner: HWND, report: String) -> win::Result<()> {
+pub(crate) fn show_text(owner: HWND, title: &str, report: String) -> win::Result<()> {
     // AD-39: C# keeps the outer 1000x700 at every DPI (.NET 10 probe, WP-10b report); scaled here.
     let mut spec = FormSpec::new(
-        TITLE,
+        title,
         WindowSize::Outer {
             size: theme::OLD_VIEW_SIZE,
             scaled: true,

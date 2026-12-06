@@ -848,7 +848,7 @@ fn usable(value: &str) -> bool {
     !generic_value(value)
 }
 
-fn identifier_label(label: &str) -> bool {
+pub(crate) fn identifier_label(label: &str) -> bool {
     let label = label.trim().to_ascii_lowercase();
     identity_weight(&label) >= 80
         || matches!(

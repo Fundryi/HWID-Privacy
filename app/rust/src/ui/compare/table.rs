@@ -100,6 +100,14 @@ impl Table {
             .map(|row| [row.before.as_str(), row.after.as_str()])
     }
 
+    pub(crate) fn has_lost_ids(&self) -> bool {
+        self.devices.iter().flat_map(|d| &d.fields).any(|f| {
+            matches!(f.kind, Kind::Changed | Kind::Removed)
+                && !f.not_unique
+                && (f.identifier || crate::report::compare::identifier_label(&f.label))
+        })
+    }
+
     pub(crate) fn verdicts(&self) -> bool {
         self.notice.is_none()
     }

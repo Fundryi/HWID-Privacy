@@ -371,6 +371,8 @@ pub mod glyph {
     pub const HISTORY: char = '\u{E81C}';
     /// `Copy`: Copy section.
     pub const COPY: char = '\u{E8C8}';
+    /// `Search`: compare Old copies.
+    pub const SEARCH: char = '\u{E721}';
     /// `StatusCircleRing`: the circle under every message box symbol (the symbols are drawn
     /// stacked on it).
     pub const STATUS_RING: char = '\u{F138}';
