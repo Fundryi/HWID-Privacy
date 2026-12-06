@@ -16,6 +16,7 @@ enum Mode {
     RawSmbios(PathBuf),
     Ghosts(PathBuf),
     Logs(PathBuf),
+    OldCopies(PathBuf, PathBuf),
 }
 struct Options {
     mode: Mode,
@@ -26,9 +27,10 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     // Retain the destination even if parsing or initialization fails.
     let output_path = args
-        .windows(2)
-        .find(|pair| is_output_switch(&pair[0]))
-        .map(|pair| Path::new(&pair[1]));
+        .iter()
+        .position(|arg| is_output_switch(arg))
+        .and_then(|i| args.get(i + if args[i] == "--old-copies" { 2 } else { 1 }))
+        .map(Path::new);
     let switch_mode = args.iter().any(|arg| is_output_switch(arg));
     std::panic::set_hook(Box::new(|info| {
         if win::is_guarded() {
@@ -89,7 +91,7 @@ fn main() -> ExitCode {
 fn is_output_switch(arg: &OsStr) -> bool {
     matches!(
         arg.to_str(),
-        Some("--dump" | "--time" | "--dump-raw-smbios" | "--ghosts" | "--logs")
+        Some("--dump" | "--time" | "--dump-raw-smbios" | "--ghosts" | "--logs" | "--old-copies")
     )
 }
 
@@ -116,6 +118,16 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options, String
         }
         if mode.is_some() {
             return Err("Use one output switch at a time".to_owned());
+        }
+        if flag == "--old-copies" {
+            let before = args
+                .next()
+                .ok_or("--old-copies requires a Before export and an output file")?;
+            let path = args
+                .next()
+                .ok_or("--old-copies requires a Before export and an output file")?;
+            mode = Some(Mode::OldCopies(before.into(), path.into()));
+            continue;
         }
         let path = PathBuf::from(
             args.next()
@@ -214,6 +226,21 @@ fn run(options: Options) -> Result<(), String> {
                 text.push_str("\r\n");
             }
             write(&path, text)
+        }
+        Mode::OldCopies(before_path, path) => {
+            let before = report::compare::read(&before_path).map_err(|e| e.message().to_owned())?;
+            let collection_options = hw::CollectionOptions {
+                deep_hardware_information: settings::Settings::load().deep_hardware_information(),
+            };
+            let sections = hw::collect_all_with_options(None, &|_, _| {}, collection_options);
+            let result = report::old_copies::find(
+                &before,
+                &before_path,
+                &sections,
+                &std::sync::atomic::AtomicBool::new(false),
+                &|_| {},
+            )?;
+            write(&path, result.to_text())
         }
     }
 }
