@@ -366,18 +366,18 @@ fn append_profile(
     domain: Option<&security::AccountDomain>,
     lookups: &[(String, Option<String>)],
 ) {
-    let path = registry::read_string(&format!(r"{PROFILE_LIST}\{key}"), "ProfileImagePath")
-        .unwrap_or_else(|error| {
-            if matches!(error.code, 2 | 3) {
-                "Unavailable (not present)".to_owned()
-            } else {
-                format!("Unavailable ({error})")
+    let (path, read) =
+        match registry::read_string(&format!(r"{PROFILE_LIST}\{key}"), "ProfileImagePath") {
+            Ok(path) => (path, true),
+            Err(error) if matches!(error.code, 2 | 3) => {
+                ("Unavailable (not present)".to_owned(), false)
             }
-        });
+            Err(error) => (format!("Unavailable ({error})"), false),
+        };
     let matches = profile_match(key, domain, lookups);
     out.combined(&[
         ("Profile SID", key, true),
-        ("Path", &path, false),
+        ("Path", &path, read),
         ("Matches Machine SID", &matches, false),
     ]);
 }

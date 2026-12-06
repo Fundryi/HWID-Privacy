@@ -77,6 +77,7 @@ fn append_cache(out: &mut Out) {
 
 struct SavedNetwork {
     name: String,
+    named: bool,
     guid: String,
     gateways: Vec<String>,
 }
@@ -93,7 +94,7 @@ fn append_saved_networks(out: &mut Out) {
         Ok(networks) => {
             for network in &networks {
                 let mut items = vec![
-                    ("Network", network.name.as_str(), false),
+                    ("Network", network.name.as_str(), network.named),
                     ("Profile GUID", network.guid.as_str(), true),
                 ];
                 items.extend(
@@ -153,15 +154,16 @@ fn saved_networks(out: &mut Out) -> win::Result<Vec<SavedNetwork>> {
     Ok(profiles
         .into_iter()
         .map(|guid| {
-            let name =
-                registry::read_string(&format!(r"{NETWORK_LIST}\Profiles\{guid}"), "ProfileName")
-                    .unwrap_or_else(|error| {
-                        if matches!(error.code, 2 | 3) {
-                            "Unavailable (not present)".to_owned()
-                        } else {
-                            format!("Unavailable ({error})")
-                        }
-                    });
+            let (name, named) = match registry::read_string(
+                &format!(r"{NETWORK_LIST}\Profiles\{guid}"),
+                "ProfileName",
+            ) {
+                Ok(name) => (name, true),
+                Err(error) if matches!(error.code, 2 | 3) => {
+                    ("Unavailable (not present)".to_owned(), false)
+                }
+                Err(error) => (format!("Unavailable ({error})"), false),
+            };
             let gateways = gateways
                 .iter()
                 .filter(|(g, _)| g.eq_ignore_ascii_case(&guid))
@@ -169,6 +171,7 @@ fn saved_networks(out: &mut Out) -> win::Result<Vec<SavedNetwork>> {
                 .collect();
             SavedNetwork {
                 name,
+                named,
                 guid,
                 gateways,
             }
