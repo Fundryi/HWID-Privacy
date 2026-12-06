@@ -754,7 +754,6 @@ fn button_need(node: &Node, text: Option<&str>, dpi: u32) -> i32 {
     .w
 }
 
-/// The widest sidebar item at `dpi`: section captions, the tool toggles and the compare pair.
 fn sidebar_items(tree: &Node, dpi: u32) -> i32 {
     let items = (0..hw::PROVIDERS.len())
         .map(section_id)
@@ -914,7 +913,6 @@ fn label(id: u16, text: &str, font: theme::FontSpec, fore: theme::Color) -> Node
 }
 
 fn sidebar() -> Node {
-    // C# parity: SectionedViewForm.cs:366-441.
     let item_w = theme::SIDEBAR_MIN_WIDTH - theme::SIDEBAR_ITEM_INSET;
     let mut items = vec![
         label(

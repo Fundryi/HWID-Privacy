@@ -433,7 +433,6 @@ pub const BUTTON_BORDER_SIZE: i32 = 1;
 pub const MAIN_CLIENT_SIZE: Size = size(1090, 800);
 /// `MinimumWindowWidth` x `MinimumWindowHeight` (outer).
 pub const MAIN_MIN_SIZE: Size = size(900, 750);
-/// Floor of the measured sidebar width, before the scroll bar (scaled by DPI).
 pub const SIDEBAR_MIN_WIDTH: i32 = 272;
 /// Sidebar panel padding.
 pub const SIDEBAR_PADDING: Pad = pad(0, 8, 0, 8);
