@@ -349,6 +349,9 @@ fn append_firmware(out: &mut Out) {
                 continue;
             }
         };
+        if let Some(error) = &option.path_error {
+            out.fallback_failed(&label, error);
+        }
         let mut items: Vec<(&str, String, bool)> = vec![(&label, option.description, false)];
         if let Some(guid) = option.partition_guid {
             let text = uuid::braced(&guid);

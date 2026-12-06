@@ -24,10 +24,11 @@ pub enum Firmware {
     Other(i32),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct LoadOption {
     pub description: String,
     pub partition_guid: Option<GUID>,
+    pub path_error: Option<Error>,
 }
 
 pub fn boot_identifier() -> Result<GUID> {
@@ -130,19 +131,33 @@ pub fn parse_load_option(data: &[u8]) -> Result<LoadOption> {
         .checked_add(path_length)
         .filter(|&end| end <= data.len())
         .ok_or_else(|| malformed("description or device path exceeds the variable"))?;
+    let (partition_guid, path_error) = match device_path_partition(&data[path_start..path_end]) {
+        Ok(guid) => (guid, None),
+        Err(error) => (None, Some(error)),
+    };
+    Ok(LoadOption {
+        description: String::from_utf16_lossy(&units),
+        partition_guid,
+        path_error,
+    })
+}
+
+fn device_path_partition(path: &[u8]) -> Result<Option<GUID>> {
+    let malformed = |detail: &str| Error::msg("EFI device path", detail.to_owned());
     let mut partition_guid = None;
-    let mut offset = path_start;
-    while offset < path_end {
-        if path_end - offset < 4 {
+    let mut offset = 0;
+    while offset < path.len() {
+        let node = &path[offset..];
+        if node.len() < 4 {
             return Err(malformed("truncated device path node"));
         }
-        let node = &data[offset..path_end];
         let length = usize::from(u16::from_le_bytes([node[2], node[3]]));
         if length < 4 || length > node.len() {
             return Err(malformed("device path node length out of range"));
         }
         match (node[0], node[1]) {
-            (0x7F, 0xFF) => break,
+            (0x7F, 0xFF) if length == 4 && node.len() == 4 => return Ok(partition_guid),
+            (0x7F, 0xFF) => return Err(malformed("bytes after the End Entire node")),
             (0x04, 0x01) if length >= 42 && node[41] == 2 && partition_guid.is_none() => {
                 partition_guid = Some(guid_from_memory(&node[24..40]));
             }
@@ -150,10 +165,7 @@ pub fn parse_load_option(data: &[u8]) -> Result<LoadOption> {
         }
         offset += length;
     }
-    Ok(LoadOption {
-        description: String::from_utf16_lossy(&units),
-        partition_guid,
-    })
+    Err(malformed("missing End Entire node"))
 }
 
 fn guid_from_memory(g: &[u8]) -> GUID {
@@ -227,7 +239,20 @@ mod tests {
         overlong[4] = 0xFF;
         assert!(parse_load_option(&overlong).is_err());
         let zero_node: &[u8] = &[0x04, 0x01, 0, 0];
-        assert!(parse_load_option(&load_option("Boot", &[zero_node, end])).is_err());
+        let pci: &[u8] = &[0x01, 0x01, 6, 0, 0, 0x1D];
+        let wide_end: &[u8] = &[0x7F, 0xFF, 6, 0, 0, 0];
+        for nodes in [
+            &[zero_node, end][..],
+            &[hard_drive(2).as_slice(), pci][..],
+            &[hard_drive(2).as_slice(), end, pci][..],
+            &[hard_drive(2).as_slice(), wide_end][..],
+            &[][..],
+        ] {
+            let option = parse_load_option(&load_option("Boot", nodes)).expect("description kept");
+            assert_eq!(option.description, "Boot");
+            assert_eq!(option.partition_guid, None);
+            assert!(option.path_error.is_some());
+        }
         assert!(parse_load_option(&[1, 0, 0]).is_err());
         assert!(parse_load_option(&[1, 0, 0, 0, 0, 0, b'B', 0]).is_err());
         assert_eq!(
