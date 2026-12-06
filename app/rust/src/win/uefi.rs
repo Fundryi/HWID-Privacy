@@ -1,4 +1,3 @@
-
 use super::{Error, Result, security, wide};
 use std::sync::OnceLock;
 use windows::{

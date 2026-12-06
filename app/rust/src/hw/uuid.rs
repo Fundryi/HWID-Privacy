@@ -1,4 +1,3 @@
-
 use windows::core::GUID;
 
 #[derive(Debug, PartialEq, Eq)]
