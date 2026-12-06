@@ -93,7 +93,6 @@ fn write(out: &mut Out, items: &[(&str, String, bool)]) {
 
 pub const LINE_WIDTH: usize = 96;
 
-/// Writes one combined line when it fits, otherwise the first field with tree children.
 pub fn write_fitting(out: &mut Out, items: &[(&str, &str, bool)]) {
     let width = items
         .iter()
