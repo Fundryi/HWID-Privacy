@@ -1012,7 +1012,7 @@ Get-CimInstance Win32_NetworkAdapter |
 
 1. Run `HWIDChecker.exe` from the repository root.
 2. Open the `NETWORK ADAPTERS (NIC's)` section.
-3. Match the adapter by product name and PnP device ID, then record the displayed MAC.
+3. Match the adapter by product name and interface GUID, then record the displayed MAC.
 
 HWIDChecker reads the current `Win32_NetworkAdapter.MACAddress` and matches the adapter GUID to the native interface table for **Permanent MAC**. If those values differ, it labels the current value **MAC Address (Overridden)**. When the native permanent address is unavailable, it uses the `NetworkAddress` registry value to detect an override and reports **Permanent MAC: Unavailable**. Supported NDIS queries add **Permanent MAC (OID)** for the exact PnP instance; disagreements are recorded in diagnostics. These are driver-visible readbacks, not proof that firmware storage changed. [A]
 

@@ -59,30 +59,31 @@ HWIDChecker reads MachineGuid from `HKLM\SOFTWARE\Microsoft\Cryptography`. **[A]
 
 ## Identifier groups
 
-The repository-root `HWIDChecker.exe` is an inspector. It does not spoof identifiers. Its current source runs 15 providers in parallel and keeps this display order. **[A]** [Rust provider table](../../app/rust/src/hw/mod.rs)
+The repository-root `HWIDChecker.exe` is an inspector. It does not spoof identifiers. Its current source runs 16 providers in parallel and keeps this display order. **[A]** [Rust provider table](../../app/rust/src/hw/mod.rs)
 
 | HWIDChecker section | What it displays | Main layer |
 |---|---|---|
-| **DISK DRIVES** | Physical model and serial, firmware, hardware ID, storage UniqueId values, partition identity, drive letter, and volume serial | Device firmware, storage stack, file system |
+| **DISK DRIVES** | Physical model and serial, firmware, storage UniqueId values, partition identity, drive letter, volume serial, and the full 64-bit NTFS volume serial | Device firmware, storage stack, file system |
 | **MOTHERBOARD** | SMBIOS Type 2 manufacturer, product, version, serial, asset tag, and location, with WMI fallback | Platform firmware |
 | **CHASSIS** | SMBIOS Type 3 manufacturer, type, version, chassis serial, and asset tag | Platform firmware |
 | **(SM)BIOS** | BIOS vendor/version/date plus SMBIOS system UUID, identifying number, system serial, SKU, and family | Platform firmware |
-| **SYSTEM INFORMATION** | Windows Product ID, firmware product key when exposed, MachineGuid, hardware-profile GUID, and install date | Windows and registry state |
+| **BOOT CONFIGURATION** | Boot GUID, generated BCD object GUIDs (version-1 GUIDs also carry a network card MAC and a creation date), the WinRE link, and firmware boot entries (`BootCurrent`, `BootOrder`, `Boot####`) with their ESP partition | Boot store and UEFI variables |
+| **SYSTEM INFORMATION** | Windows Product ID, firmware product key when exposed, MachineGuid, hardware-profile GUID, install date, computer name, machine SID, profile SIDs, SQM machine ID, Windows Update client ID, and DHCPv6 DUID | Windows and registry state |
 | **RAM MODULES** | Slot, manufacturer, part number, capacity, and serial reported through `Win32_PhysicalMemory` | SPD/SMBIOS view |
 | **CPU** | Processor name, processor ID, any exposed serial, CPUID vendor, family, model, and stepping | Processor and OS view |
-| **TPM MODULES** | State, manufacturer, firmware/specification versions, EK public-key hash, and parsed certificate serial, thumbprint, and issuer when available | Security hardware |
-| **USB DEVICES** | USB PnP device name and serial parsed from the device instance | Device firmware and PnP |
-| **GPU INFO** | GPU name, PnP/hardware ID, NVIDIA UUID, board serial, and supported NVML details when available | Device firmware and PnP |
+| **TPM MODULES** | State, manufacturer, firmware/specification versions, EK public-key hash, and parsed certificate serial, thumbprint, and issuer when available, Windows AIK hash, and the EK copy in firmware NVRAM with a match check | Security hardware |
+| **USB DEVICES** | USB device name, serial, and device-reported serial, manufacturer, and product strings | Device firmware and PnP |
+| **GPU INFO** | GPU name, hardware ID for adapters without NVIDIA data, NVIDIA UUID, board serial, and supported NVML details when available | Device firmware and PnP |
 | **MONITOR INFORMATION** | EDID manufacturer, model, product code, text and numeric serials, and manufacture week/year | Monitor EDID |
-| **NETWORK ADAPTERS (NIC's)** | Product/device/hardware IDs, current MAC, permanent MAC through the native interface table when available, and NDIS OID corroboration. Registry override detection is a fallback when the native permanent address is unavailable | NIC firmware, driver, registry |
+| **NETWORK ADAPTERS (NIC's)** | Adapter names, current MAC, permanent MAC through the native interface table when available, NDIS OID corroboration, and the interface GUID. Registry override detection is a fallback when the native permanent address is unavailable | NIC firmware, driver, registry |
 | **BLUETOOTH ADAPTERS** | Adapter name and local radio address when Windows exposes it | Radio and registry state |
 | **BATTERY** | Battery interface identity, model, serial, unique ID, and SMBIOS battery records when exposed | Battery firmware and SMBIOS |
-| **ARP INFO/CACHE** | IPv4 and IPv6 neighbor entries grouped by interface. The `arp.exe` fallback is IPv4-only | Local network runtime |
+| **ARP INFO/CACHE** | IPv4 and IPv6 neighbor entries grouped by interface, plus saved networks with their profile GUID and gateway MAC. The `arp.exe` fallback is IPv4-only | Local network runtime |
 
 Microsoft documents the underlying Windows views for [baseboards](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-baseboard), [physical memory](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-physicalmemory), [monitor IDs](https://learn.microsoft.com/en-us/windows/win32/wmicoreprov/wmimonitorid), and [TPM state](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-tpm). **[A]**
 
 > [!NOTE]
-> The 15 sections are not a complete inventory of every interface. The NIC provider filters on WMI's `Ethernet 802.3` adapter type and can omit other adapters. USB identity includes device-instance parsing and native descriptor queries where supported. Monitor EDID enrichment matches the exact device instance; unsupported or ambiguous data is recorded in diagnostics rather than borrowed from another monitor. See the [collection contracts and limits](../../app/rust/COLLECTION.md). **[A]**
+> The 16 sections are not a complete inventory of every interface. The NIC provider filters on WMI's `Ethernet 802.3` adapter type and can omit other adapters. USB identity includes device-instance parsing and native descriptor queries where supported. Monitor EDID enrichment matches the exact device instance; unsupported or ambiguous data is recorded in diagnostics rather than borrowed from another monitor. See the [collection contracts and limits](../../app/rust/COLLECTION.md). **[A]**
 
 Keyboards, mice, headsets, docks, webcams, and adapters can contribute USB identity data. Baseline them like any other peripheral. A device missing from **USB DEVICES** is not proof that it has no serial because the current parser intentionally skips several device-instance patterns. **[A]**
 
@@ -96,7 +97,7 @@ Persistence describes where a value lives. It does not describe who can see it o
 | SMBIOS platform data | System UUID, baseboard serial, chassis serial | Usually unchanged by a Windows reinstall. Firmware service, an OEM tool, or hardware replacement can change it. |
 | UEFI variable store | `Boot####`, `BootOrder`, security databases, and vendor variables | Firmware and operating-system setup can create or update variables. A changed variable is not automatically a hardware-identity change. See the [NVRAM guide](../nvram-spoofing/nvram-spoofing.md#why-this-guide-does-not-delete-variables). **[A]** |
 | TPM protected state | Endorsement seed-derived keys, EK public key, EK certificate | A Windows reinstall does not by itself establish a new endorsement identity. A standard TPM clear resets state but must not be assumed to replace the endorsement seed. **[A]** [TCG TPM 2.0 Architecture](https://trustedcomputinggroup.org/wp-content/uploads/Trusted-Platform-Module-2.0-Library-Part-1-Architecture_Version-185_pub.pdf) |
-| Windows registry and setup state | MachineGuid, hardware-profile GUID, install date, current MAC override | Belongs to the Windows installation or driver configuration. Do not assume that reinstalling or editing one value changes any underlying hardware identity. |
+| Windows registry and setup state | MachineGuid, hardware-profile GUID, install date, machine SID, SQM machine ID, Windows Update client ID, DHCPv6 DUID, BCD object GUIDs, network interface and profile GUIDs, current MAC override | Belongs to the Windows installation or driver configuration. Do not assume that reinstalling or editing one value changes any underlying hardware identity. |
 | File system and partitioning | Volume serial, GPT disk/partition GUIDs | Formatting or repartitioning can change these without changing the drive's manufacturer serial. |
 | Network runtime | ARP entries, addresses learned from a gateway, DHCP state | Changes as interfaces and neighbors change. It is not a permanent hardware inventory. |
 
@@ -110,7 +111,7 @@ Use this order so each measurement has one clear cause:
 > This sequence is a project workflow, not a universal vendor procedure. It has not been validated on every platform and is **[S]**. Any firmware or device write keeps the evidence grade and warning from its dedicated guide. Do not use this summary as a write procedure.
 
 1. **Write down the privacy goal.** Define which observer and which identifier groups are in scope. Do not change fields merely because a tool displays them.
-2. **Take a complete baseline.** Export all 15 HWIDChecker sections. Store the exports privately.
+2. **Take a complete baseline.** Export all 16 HWIDChecker sections. Store the exports privately.
 3. **Prepare recovery.** Back up data, confirm the backup opens, save BitLocker recovery keys, record firmware versions, and read the exact board or device recovery procedure.
 4. **Resolve devices that cannot be changed.** Disconnect, disable, or replace them before changing identifiers or installing Windows.
 5. **Handle platform firmware first.** Make only supported SMBIOS or TPM changes from an exact hardware guide. Keep NVRAM work read-only unless a platform vendor publishes a model-specific procedure.
@@ -164,11 +165,12 @@ Apply this list before any firmware, SPD, EDID, TPM, storage, or network write.
 ### HWIDChecker.exe
 
 1. Run [HWIDChecker.exe](/HWIDChecker.exe). The current application manifest requests administrator rights at launch. **[A]**
-2. Wait for all 15 sections to finish. A provider error appears inside that section rather than cancelling the whole scan.
+2. Wait for all 16 sections to finish. A provider error appears inside that section rather than cancelling the whole scan.
 3. Select **Export**. The app writes a timestamped `HWID-EXPORT-*.txt` file beside the executable and shows the full path. Label a private copy `before` with the date, hardware configuration, and firmware versions.
 4. Make one approved change, then perform the reboot or full power cycle required by the dedicated guide.
 5. Run the same version of HWIDChecker again and export an `after` copy.
-6. Select **Compare now** and pick the `before` export to compare it with the current system, or **Compare files** to compare two exports. Green marks an identifier that changed, red a unique identifier that is still the same, and outlined light green a placeholder value that was never unique. Check that an intended change persisted and that unrelated manufacturer, model, capacity, firmware, or certificate fields did not change unexpectedly.
+6. Select **Compare now** and pick the `before` export to compare it with the current system, or **Compare files** to compare two exports. Green marks an identifier that changed, red a unique identifier that is still the same, and outlined light green a placeholder value that was never unique. Amber `weak` marks an unchanged value that is easy to share, such as the computer name or Product ID; it does not count as a failed change. Check that an intended change persisted and that unrelated manufacturer, model, capacity, firmware, or certificate fields did not change unexpectedly.
+7. In **Compare now**, select **Old copies** to search the registry read-only for old identifier values from the `before` export that the current system no longer reports. Each hit lists where the old value is still stored.
 
 ![HWIDChecker main window with Mask IDs on: serials, MACs and GUIDs show as X](../../site/screenshots/main-masked.png)
 

@@ -30,7 +30,7 @@ The Windows volume serial is assigned when a volume is formatted. Formatting, re
 
 ## Which controller do I have?
 
-1. Run [HWIDChecker.exe](/HWIDChecker.exe) and save the complete **DISK DRIVES** section before changing hardware. The current source records the Windows-visible model, serial, firmware, hardware ID, storage UniqueId, partition identity, and volume serial. **[A]**
+1. Run [HWIDChecker.exe](/HWIDChecker.exe) and save the complete **DISK DRIVES** section before changing hardware. The current source records the Windows-visible model, serial, firmware, storage UniqueId, partition identity, volume serial, and 64-bit NTFS volume serial. **[A]**
 2. Search the exact drive model and hardware revision on the manufacturer's site. Treat third-party controller databases as a lead, not proof. The same retail model may ship with different internal parts. **[CC]**
 3. If the controller package is already visible, compare its complete printed part number with the controller manufacturer's documentation. Do not infer a controller from the retail SSD name alone. **[CC]**
 4. If a label or heatsink hides the package, stop. Do not heat, peel, or probe a drive for this guide. **[CC]**
@@ -267,10 +267,9 @@ Do not accept a green **PASS** indicator as proof by itself.
 2. Record the connection path: native M.2, direct SATA, USB bridge, or RAID controller. A transport change can change what Windows is able to query. **[A]**
 3. After the change and a full power-off, capture the same view again. Compare these fields from HWIDChecker's current output. **[A]**
    - `Model`, `Serial`, and `Firmware`;
-   - `Hardware ID`;
    - `UniqueId (IOCTL)` and `UniqueId (WMI)`, including decoded values;
    - GPT disk GUID or MBR disk signature and all partition GUIDs;
-   - each `Volume-SN`.
+   - each `Volume-SN` and `NTFS Serial`.
 4. For an NVMe drive, check whether the tool changed only the NVM subsystem SN or also the namespace EUI-64, NGUID, or UUID. An unchanged namespace identifier is not contradicted by a changed subsystem serial. **[A]**
 5. For a USB enclosure, repeat the capture with the SSD connected natively. This separates a bridge serial change from a drive-firmware change. **[A]**
 6. If a RAID layer is involved, capture both the operating-system virtual disk and the RAID controller's member-drive inventory. **[CC]**
