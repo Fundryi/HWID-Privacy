@@ -277,7 +277,7 @@ Accepted OEM labels (case-insensitive, trimmed): `serial`, `serial number`, `ser
 
 ## SYSTEM INFORMATION
 
-[Provider](src/hw/system.rs), [registry](src/win/registry.rs), [firmware](src/win/firmware.rs), [time](src/win/time.rs), [anti-cheat detector](src/win/anticheat.rs).
+[Provider](src/hw/system.rs), [registry](src/win/registry.rs), [firmware](src/win/firmware.rs), [time](src/win/time.rs), [anti-cheat detector](src/win/anticheat.rs), [LSA, SID and host name](src/win/security.rs), [IP Helper](src/win/iphlp.rs).
 
 **WQL projection (WP-A6).** The licensing fallback selects only `OA3xOriginalProductKey`; all rows remain in provider order, including null/empty keys. MSDM priority, Product ID fallback, identifier marking, and per-item error text are unchanged.
 
@@ -290,6 +290,13 @@ Product ID: 00330-80000-00000-AB719
 Machine GUID: b27f41e8-902c-4e63-a185-7d36c04982ba
 Hardware Profile GUID: {71A25E94-D6B8-4C02-9F31-826C50A7B493}
 Install Date: 2024-03-19 14:27:36
+Computer Name: DESKTOP-7Q3M2KD
+Machine SID: S-1-5-21-2844193570-1457083921-3920175548
+Profile SID: S-1-5-21-2844193570-1457083921-3920175548-1001 | Path: C:\Users\Alex | Matches Machine SID: Yes
+Profile SID: S-1-5-21-1093847562-3381920475-2210984736-1001 | Path: C:\Users\Alex.OLD | Matches Machine SID: No
+SQM Machine ID: {6F1E2D3C-8A4B-4C7D-9E21-5B3A7C9D0E14} | Copies: 1 of 1 match
+Windows Update Client ID: 8c2e4b1a-73d5-4f09-b6a2-1e9c5d7f3a28
+DHCPv6 DUID: 00-01-00-01-2E-8B-41-5C-00-E0-4C-68-1A-F3 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: No | Created: 2024-09-28
 Anti-cheat: No supported anti-cheat detected (snapshot only)
 ```
 
@@ -301,12 +308,19 @@ Anti-cheat: No supported anti-cheat detected (snapshot only)
 | Machine GUID | Windows installation GUID | Yes | Registry value nonempty; not firmware UUID. |
 | Hardware Profile GUID | Profile **0001** GUID | Yes | Registry value nonempty; not necessarily current profile. |
 | Install Date | Signed Unix seconds converted to local time | No | Successful type read and time conversion. |
+| Computer Name | `GetComputerNameExW(ComputerNamePhysicalDnsHostname)` | Yes | Always (or `Unavailable (E)`). |
+| Machine SID | Local account domain SID from `LsaQueryInformationPolicy(PolicyAccountDomainInformation)`; created at install or sysprep | Yes | Always (or `Unavailable (E)`). |
+| Profile SID | One line per ProfileList key starting `S-1-5-21-` or `S-1-12-1-` (key name as stored, `.bak` keys included) with `Path` (`ProfileImagePath`, expanded) and `Matches Machine SID` | SID Yes; Path and match No | `Yes` = machine SID plus one RID; `No (Microsoft Entra account)` for `S-1-12-1-`; `No (domain account)` when `LookupAccountSidW` resolves it to a domain other than the local account domain; otherwise `No` (a profile left from an older machine SID). |
+| SQM Machine ID | HKLM `SOFTWARE\Microsoft\SQMClient\MachineId`, as stored. `Copies: n of m match` counts nonempty `deviceId` values found under HKLM `SOFTWARE\Microsoft\Windows\CurrentVersion\OneSettings` (walked to depth 3, at most 512 keys; seen live in `appcompat\runtimesdbincloud\QueryParameters`; the WSD keys named in research held no copy) and how many equal it case-insensitively | ID Yes; Copies No | Value nonempty; Copies part only when at least one copy exists. |
+| Windows Update Client ID | HKLM `SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\SusClientId` | Yes | Value nonempty. |
+| DHCPv6 DUID | HKLM `SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Dhcpv6DUID` (REG_BINARY) as uppercase `-` hex. Type 1 (LLT) and 3 (LL) with hardware type 1 and a 6-byte address add `Embedded MAC` and `On This PC`: `Yes ({adapter description})` when a `GetIfTable2` row (non-filter rows first) has it as current or permanent address, else `No`. LLT adds `Created` (UTC date, seconds since 2000-01-01). The DUID can keep the MAC of an older network card | DUID and Embedded MAC Yes | Value present; `Unavailable (not present)` when IPv6 never wrote one. |
+| Any new label with `Unavailable (not present)` | Registry key/value absent (codes 2/3); other failures use `Unavailable (E)` | No | Item missing. |
 | Any item label with `Unavailable (E)` | Unresolved item error | No | All its sources fail. |
 | Anti-cheat | `No supported anti-cheat detected (snapshot only)`, `Running or detected ({names})`, or `Status unavailable` | No | Always appended after existing system fields/errors; names come from the embedded database. |
 | Hardware check guidance | Exact guidance below | No | Detected or unknown snapshot. |
 | Anti-cheat evidence | `{display name} ({category}); {layer}: {recognized name}[; ...]` | No | One line per detected AC; category is `kernel anti-cheat` (MUST_GATE), `intrusive` (SHOULD_GATE), or `lightweight` (DONT_GATE); evidence layers are `service`, `loaded driver`, or `process`. |
 
-**Sources/order.** Key: `GetSystemFirmwareTable(ACPI, MSDM)` with length/type/checksum validation → `root\cimv2:SoftwareLicensingService.OA3xOriginalProductKey`. Product ID: HKLM `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProductId` → `Win32_OperatingSystem.SerialNumber`. Machine GUID: HKLM `SOFTWARE\Microsoft\Cryptography\MachineGuid`. Hardware Profile GUID: HKLM `SYSTEM\CurrentControlSet\Control\IDConfigDB\Hardware Profiles\0001\HwProfileGuid`. Install Date: CurrentVersion `InstallDate`, DWORD → QWORD → signed integer string. Registry reads use the 64-bit HKLM view. Firmware/registry first avoids slow WMI without confusing hardware and OS identities.
+**Sources/order.** Key: `GetSystemFirmwareTable(ACPI, MSDM)` with length/type/checksum validation → `root\cimv2:SoftwareLicensingService.OA3xOriginalProductKey`. Product ID: HKLM `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProductId` → `Win32_OperatingSystem.SerialNumber`. Machine GUID: HKLM `SOFTWARE\Microsoft\Cryptography\MachineGuid`. Hardware Profile GUID: HKLM `SYSTEM\CurrentControlSet\Control\IDConfigDB\Hardware Profiles\0001\HwProfileGuid`. Install Date: CurrentVersion `InstallDate`, DWORD → QWORD → signed integer string. Registry reads use the 64-bit HKLM view. Firmware/registry first avoids slow WMI without confusing hardware and OS identities. The install identifiers (Computer Name through DHCPv6 DUID) follow Install Date and precede the anti-cheat lines; each is independent, so one failure leaves the others intact. `LookupAccountSidW` runs only for `S-1-5-21-` profiles that do not match the machine SID, all on one detached worker with a 2 s total budget. Lookups not finished by then (for example a domain-joined PC with no reachable domain controller) show `Matches Machine SID: No` and add a `LookupAccountSidW` diagnostic (code 1460); the late worker cannot change the report.
 
 **Anti-cheat guidance (WP-0B).** All 15 hardware sections retain their order and existing fields; no new section, setting or collection refusal is added. The coordinator caches one `win::anticheat::detect()` result per collection in `Ctx`; direct SYSTEM INFORMATION collection initializes the same cache on demand. Refresh/Old View start a fresh collection. Existing section view, Copy, Old View and TXT export receive the appended text through the ordinary report path. Guidance and recognized names are context, never `Section.ids`, and the existing system `Source` string is preserved.
 
@@ -613,6 +627,7 @@ Hardware ID: PCI\VEN_8086&DEV_15F3&SUBSYS_87D21043&REV_03
 MAC Address (Overridden): 02:7C:39:61:B4:8E
 Permanent MAC: 3C:FD:FE:72:19:A6
 Permanent MAC (OID): 3C:FD:FE:72:19:A6
+Interface GUID: {7B2E4C19-5A3D-4F80-9C61-2E8D4A7B1F03}
 ```
 
 | Label | Meaning | ID | Appears when |
@@ -624,6 +639,7 @@ Permanent MAC (OID): 3C:FD:FE:72:19:A6
 | MAC Address / MAC Address (Overridden) | WMI current address | Yes | Every accepted adapter, even empty. |
 | Permanent MAC | Driver-reported permanent address or `Unavailable` | Yes for address; no for unavailable | Every accepted adapter. |
 | Permanent MAC (OID) | Six-byte driver-reported `OID_802_3_PERMANENT_ADDRESS`, uppercase colon-separated | Yes | Complete interface enumeration proves a unique present miniport/WMI instance match. Exactly six nonzero unicast bytes, not shared by another adapter, agreeing with a known GetIfTable2 permanent address. Immediately after Permanent MAC; absent on OID failure. |
+| Interface GUID | `Win32_NetworkAdapter.GUID`, which is the adapter's NetCfgInstanceId (same value as `Get-NetAdapter` InterfaceGuid), as stored; a per-install adapter ID, regenerated when the driver instance is reinstalled | Yes | Last line of every adapter block, after any `MAC override lookup` note; `Unavailable (not present)` when WMI has no GUID. |
 
 **Sources/order.** Inventory/names/type/DeviceID/current MAC: `root\cimv2:Win32_NetworkAdapter`; hardware ID: shared SetupAPI by PNPDeviceID. Permanent MAC: `GetIfTable2.PermanentPhysicalAddress`, matched uniquely to WMI GUID, nonzero and ≤32 bytes. If permanent known, case-insensitive current/permanent inequality selects Overridden (empty current does not). Otherwise registry `NetworkAddress` presence determines that label: HKLM `SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\{numeric subkey}`, using DeviceInstanceID exact or MatchingDeviceId prefix matching. Effective comparison takes precedence over stale registry config. Native-only replacement was rejected because it did not preserve all WMI fields with useful speed gain.
 
@@ -699,7 +715,7 @@ Enumeration has a two-second caller bound, each interface snapshot including ope
 
 ## ARP INFO/CACHE
 
-[Provider](src/hw/arp.rs), [IP Helper](src/win/iphlp.rs).
+[Provider](src/hw/arp.rs), [IP Helper](src/win/iphlp.rs), [registry](src/win/registry.rs).
 
 ```text
 [Ethernet]
@@ -708,6 +724,10 @@ MAC: 00:1B:21:73:95:C4 | IPv6: 2001:db8::31
 
 [vEthernet (WSL)] (Virtual)
 MAC: 02:41:67:93:A8:2C | IP: 198.51.100.26
+
+[Saved networks]
+Network: Home-5G | Profile GUID: {A71C3E52-90B4-4F6D-8C2A-3D5E7B1F9046} | Gateway: 2C:3A:FD:51:7E:02
+Network: Office | Profile GUID: {5E9B2D47-1C8A-4F36-B0D2-7A4C9E1F3B85}
 ```
 
 | Line/label | Meaning | ID | Appears when |
@@ -718,8 +738,13 @@ MAC: 02:41:67:93:A8:2C | IP: 198.51.100.26
 | MAC | Neighbor-cache link-layer address | Yes | Relevant native row or accepted `arp.exe` row. |
 | IP / IPv6 | Neighbor address, IPv6 without scope ID | Yes | With MAC; IPv4 before IPv6, then textual address sort on native path. |
 | Status | `No relevant dynamic ARP entries found.` | No | No accepted rows; text is legacy, native path also retains permanent/unreachable states. |
+| `[Saved networks]` | Trailing group of saved Windows network profiles, after a blank line | No | At least one profile exists, or the profile list read fails with an error other than not present. |
+| Network | Saved profile name (`ProfileName`) or `Unavailable (E)` | No | One line per profile, registry enumeration order. |
+| Profile GUID | Network profile key name: a per-install profile ID Windows creates when it first joins that network | Yes | Every profile line. |
+| Gateway | Default gateway MAC recorded for that profile (uppercase, colon-separated). Network context: the router's address, shared by every PC on that network, not a PC identifier; compare must not treat it as one | Yes (marked so Mask IDs hides it) | A signature for the profile has a nonzero `DefaultGatewayMac`; repeated once per distinct gateway, absent otherwise. |
+| Saved networks | `Unavailable (E)` | No | The profile list cannot be read. |
 
-**Sources/order.** `GetIpNetTable2(AF_UNSPEC)` → absolute System32 `arp.exe -a` only on API failure, not empty success. `GetAdaptersAddresses` maps both IPv4/IPv6 interface indices to names; failure retains numbered groups plus `Interface name lookup: {E}`. Native filtering drops only Incomplete state, empty/all-zero physical address and multicast/broadcast MACs (low bit of first byte). `arp.exe` parser instead accepts English, case-sensitive `dynamic` lines and excludes interface headers, broadcast/IPv4 multicast and `static` lines; it does not group/sort or provide equivalent IPv6 coverage. Both are OS cache sources; no firmware replacement exists.
+**Sources/order.** `GetIpNetTable2(AF_UNSPEC)` → absolute System32 `arp.exe -a` only on API failure, not empty success. `GetAdaptersAddresses` maps both IPv4/IPv6 interface indices to names; failure retains numbered groups plus `Interface name lookup: {E}`. Native filtering drops only Incomplete state, empty/all-zero physical address and multicast/broadcast MACs (low bit of first byte). `arp.exe` parser instead accepts English, case-sensitive `dynamic` lines and excludes interface headers, broadcast/IPv4 multicast and `static` lines; it does not group/sort or provide equivalent IPv6 coverage. Both are OS cache sources; no firmware replacement exists. Saved networks: HKLM `SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles\{guid}` (`ProfileName`) joined case-insensitively with `...\NetworkList\Signatures\{Managed,Unmanaged}\*` (`ProfileGuid`, REG_BINARY `DefaultGatewayMac`). A missing Profiles key omits the group; a missing Signatures subkey only drops gateways (other signature errors stay in diagnostics). The compare parser keeps ARP as one flat entity; the group heading has no colon, so its rows append after the cache rows.
 
 **Admin/timing/limits.** Admin app; cache reads. Latest logged native 2–3 ms, fallback ~43 ms; process capped at 10 s. Volatile peer entries are not local NIC permanent addresses. Localized arp output is unverified. Final failure: `Error: Unable to retrieve ARP information: {E}`. The body is trimmed at end.
 

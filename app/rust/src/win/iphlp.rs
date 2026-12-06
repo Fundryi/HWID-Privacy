@@ -26,8 +26,21 @@ use windows::{
 #[derive(Clone, Debug, Default)]
 pub struct Interface {
     pub guid: GUID,
+    pub description: String,
+    pub filter: bool,
     pub physical_address_length: u32,
+    pub physical_address: [u8; 32],
     pub permanent_physical_address: [u8; 32],
+}
+
+impl Interface {
+    pub fn has_address(&self, address: &[u8]) -> bool {
+        let length = self.physical_address_length as usize;
+        !address.is_empty()
+            && [&self.physical_address, &self.permanent_physical_address]
+                .iter()
+                .any(|bytes| bytes.get(..length) == Some(address))
+    }
 }
 
 /// An owned IPv4 or IPv6 neighbor with its SDK state and bounded physical address.
@@ -74,7 +87,10 @@ pub fn interface_table() -> Result<Vec<Interface>> {
         .iter()
         .map(|row| Interface {
             guid: row.InterfaceGuid,
+            description: wide::from_wide(&row.Description),
+            filter: row.InterfaceAndOperStatusFlags._bitfield & 0b10 != 0,
             physical_address_length: row.PhysicalAddressLength,
+            physical_address: row.PhysicalAddress,
             permanent_physical_address: row.PermanentPhysicalAddress,
         })
         .collect())
