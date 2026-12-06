@@ -422,6 +422,9 @@ fn split_section(title: &str, body: &str, ids: &[String], list: &SharedList) -> 
                 || line.starts_with("Deep ")
                 || line.starts_with("Cannot read deep ")
                 || line.starts_with("Associated games (")
+                || line.starts_with("RAM chip serials (SPD) skipped:")
+                || line.starts_with("Close ") && line.ends_with(" and press Refresh.")
+                || line == "These run all the time while installed."
             {
                 ram_columns.clear();
                 add_fields(&mut section.header, line);
