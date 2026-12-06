@@ -1,6 +1,6 @@
 //! Parallel provider execution, deadlines and failure reporting.
 
-use super::{CollectionOptions, Ctx, DeepInformationStatus, PROVIDERS, Provider};
+use super::{Blocker, CollectionOptions, Ctx, DeepInformationStatus, PROVIDERS, Provider};
 use crate::{
     report::{self, Out, Section},
     win,
@@ -220,38 +220,73 @@ fn append_deep_information(ctx: &Ctx, out: &mut Out, ram: bool) {
             }
         }
         DeepInformationStatus::Unknown => {
-            out.text("Cannot read deep hardware data right now: anti-cheat status could not be verified.");
-            if ram {
-                out.text("SPD (driver): Skipped - anti-cheat status unavailable");
+            if ctx.deep_requested.get().is_some() {
+                out.text("RAM chip serials (SPD) skipped: anti-cheat status could not be checked.");
+                if ram {
+                    out.text("SPD (driver): Skipped - anti-cheat status could not be checked");
+                }
             }
         }
-        DeepInformationStatus::Blocked {
-            names,
-            associated_games,
-        } => {
-            let joined = names.join(", ");
-            super::system::fit_names(
-                out,
-                &format!("Cannot read deep hardware data right now: {joined} is running."),
-                "Cannot read deep hardware data right now. Running:",
-                names,
-            );
-            if ram {
-                super::system::fit_names(
-                    out,
-                    &format!("SPD (driver): Skipped - anti-cheat detected ({joined})"),
-                    "SPD (driver): Skipped - anti-cheat detected",
-                    names,
-                );
-            }
-            for (name, games) in associated_games {
-                super::system::tree_list(
-                    out,
-                    &format!("Associated games ({name}; active title unknown):"),
-                    games,
-                );
+        DeepInformationStatus::Blocked(blockers) => {
+            if ctx.deep_requested.get().is_some() {
+                append_blocked(out, blockers, ram);
             }
         }
+    }
+}
+
+fn append_blocked(out: &mut Out, blockers: &[Blocker], ram: bool) {
+    let names: Vec<_> = blockers.iter().map(|b| b.name.clone()).collect();
+    let joined = names.join(", ");
+    let demand: Vec<_> = blockers.iter().filter(|b| !b.boot_resident).collect();
+    let target = if demand.iter().all(|b| !b.titles.is_empty()) {
+        demand
+            .iter()
+            .flat_map(|b| b.titles.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        "the game".to_owned()
+    };
+    let fits = |line: &str| line.encode_utf16().count() <= 96;
+    let (head, tail) = if demand.is_empty() {
+        let verb = if names.len() == 1 { "runs" } else { "run" };
+        (
+            format!(
+                "RAM chip serials (SPD) skipped: {joined} {verb} all the time while installed."
+            ),
+            None,
+        )
+    } else {
+        (
+            format!("RAM chip serials (SPD) skipped: {joined} is running."),
+            Some(format!("Close {target} and press Refresh.")),
+        )
+    };
+    let whole = tail
+        .as_ref()
+        .map_or_else(|| head.clone(), |tail| format!("{head} {tail}"));
+    if fits(&whole) {
+        out.text(&whole);
+    } else if fits(&head) {
+        out.text(&head);
+        if let Some(tail) = &tail {
+            out.text(tail);
+        }
+    } else {
+        super::system::tree_list(out, "RAM chip serials (SPD) skipped:", &names);
+        out.text(
+            tail.as_deref()
+                .unwrap_or("These run all the time while installed."),
+        );
+    }
+    if ram {
+        super::system::fit_names(
+            out,
+            &format!("SPD (driver): Skipped - {joined} is running"),
+            "SPD (driver): Skipped - anti-cheat running:",
+            &names,
+        );
     }
 }
 

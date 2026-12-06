@@ -141,56 +141,6 @@ pub(super) fn append_anticheat(snapshot: &anticheat::Detection, out: &mut Out) {
     for failure in &snapshot.failed_layers {
         out.fallback_failed("Anti-cheat", &super::anticheat_error(failure));
     }
-    match snapshot.presence() {
-        anticheat::Presence::Clear => {
-            out.info(
-                "Anti-cheat",
-                "No supported anti-cheat detected (snapshot only)",
-            );
-        }
-        anticheat::Presence::Unknown => {
-            out.info("Anti-cheat", "Status unavailable")
-                .text("Hardware check may be less reliable.")
-                .text(
-                    "Optional driver reads are disabled because anti-cheat status could not be verified.",
-                );
-        }
-        anticheat::Presence::Detected => {
-            let names: Vec<_> = snapshot
-                .detected
-                .iter()
-                .map(|entry| entry.name.clone())
-                .collect();
-            fit_names(
-                out,
-                &format!("Anti-cheat: Running or detected ({})", names.join(", ")),
-                "Anti-cheat: Running or detected",
-                &names,
-            );
-            out.text("Hardware check may be less reliable while anti-cheat is active.")
-                .text("Some hardware tools refuse to run.");
-            for entry in &snapshot.detected {
-                let category = match entry.gate {
-                    anticheat::Gate::Must => "kernel anti-cheat",
-                    anticheat::Gate::Should => "intrusive",
-                    anticheat::Gate::Dont => "lightweight",
-                };
-                let parent = format!("{} ({category})", entry.name);
-                let mut items = vec![("Anti-cheat evidence", parent.as_str(), false)];
-                items.extend(entry.evidence.iter().map(|hit| {
-                    let layer = match hit.layer {
-                        anticheat::Layer::Service => "service",
-                        anticheat::Layer::Driver => "loaded driver",
-                        anticheat::Layer::Process => "process",
-                        anticheat::Layer::Database => "database",
-                        anticheat::Layer::Worker => "worker",
-                    };
-                    (layer, hit.matched_name.as_str(), false)
-                }));
-                tree(out, &items);
-            }
-        }
-    }
 }
 
 const LINE_WIDTH: usize = 96;

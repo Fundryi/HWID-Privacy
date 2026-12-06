@@ -114,20 +114,22 @@ pub struct CollectionOptions {
 
 enum DeepInformationStatus {
     Unavailable,
-    Available {
-        partial: bool,
-    },
+    Available { partial: bool },
     Unknown,
-    Blocked {
-        names: Vec<String>,
-        associated_games: Vec<(String, Vec<String>)>,
-    },
+    Blocked(Vec<Blocker>),
+}
+
+struct Blocker {
+    name: String,
+    titles: Vec<String>,
+    boot_resident: bool,
 }
 
 #[derive(Default)]
 pub struct Ctx {
     options: CollectionOptions,
     deep_status: OnceLock<DeepInformationStatus>,
+    deep_requested: OnceLock<()>,
     deep_spd: OnceLock<win::pawnio::Snapshot>,
     anticheat: OnceLock<win::anticheat::Detection>,
     hardware_ids: OnceLock<win::Result<HashMap<String, String>>>,
@@ -177,55 +179,27 @@ impl Ctx {
                         })
                 }
                 GateDecision::Unknown => DeepInformationStatus::Unknown,
-                GateDecision::Blocked => {
-                    let mut names = Vec::new();
-                    let mut associated_games = Vec::new();
-                    for entry in snapshot
+                GateDecision::Blocked => DeepInformationStatus::Blocked(
+                    snapshot
                         .detected
                         .iter()
                         .filter(|entry| entry.gate != Gate::Dont)
-                    {
-                        // Only an exact title/executable-stem match identifies an active game.
-                        // Shared launchers, service names and sample titles alone do not.
-                        let games: Vec<_> = entry
-                            .games_sample
-                            .iter()
-                            .filter(|game| {
-                                let normalized = normalize_game_name(game);
-                                !normalized.is_empty()
-                                    && entry.evidence.iter().any(|hit| {
-                                        hit.layer == win::anticheat::Layer::Process
-                                            && hit.matched_name.rsplit_once('.').is_some_and(
-                                                |(stem, extension)| {
-                                                    extension.eq_ignore_ascii_case("exe")
-                                                        && normalize_game_name(stem) == normalized
-                                                },
-                                            )
-                                    })
-                            })
-                            .map(String::as_str)
-                            .collect();
-                        if games.is_empty() {
-                            names.push(entry.name.clone());
-                            if !entry.games_sample.is_empty() {
-                                associated_games
-                                    .push((entry.name.clone(), entry.games_sample.clone()));
-                            }
-                        } else {
-                            names.push(format!("{} / {}", games.join(", "), entry.name));
-                        }
-                    }
-                    DeepInformationStatus::Blocked {
-                        names,
-                        associated_games,
-                    }
-                }
+                        .map(|entry| Blocker {
+                            name: entry.name.clone(),
+                            titles: active_titles(entry),
+                            boot_resident: entry.boot_resident,
+                        })
+                        .collect(),
+                ),
             }
         }))
     }
     /// Only a selected RAM collection requests this optional source, once per scan.
     /// OFF/blocked/unknown never reach the PawnIO factory, including package access.
     fn prepare_deep_information(&self) {
+        if self.options.deep_hardware_information {
+            self.deep_requested.get_or_init(|| ());
+        }
         if self.options.deep_hardware_information
             && self.anticheat().gate_decision() == win::anticheat::GateDecision::Clear
         {
@@ -285,6 +259,28 @@ impl Ctx {
             .as_ref()
             .map_err(Clone::clone)
     }
+}
+
+fn active_titles(entry: &win::anticheat::DetectedAntiCheat) -> Vec<String> {
+    entry
+        .games_sample
+        .iter()
+        .filter(|game| {
+            let normalized = normalize_game_name(game);
+            !normalized.is_empty()
+                && entry.evidence.iter().any(|hit| {
+                    hit.layer == win::anticheat::Layer::Process
+                        && hit
+                            .matched_name
+                            .rsplit_once('.')
+                            .is_some_and(|(stem, extension)| {
+                                extension.eq_ignore_ascii_case("exe")
+                                    && normalize_game_name(stem) == normalized
+                            })
+                })
+        })
+        .cloned()
+        .collect()
 }
 
 fn normalize_game_name(value: &str) -> String {
