@@ -19,6 +19,7 @@ pub mod pawnio;
 pub use panic_guard::{catch_panic, is_guarded};
 pub mod process;
 pub mod registry;
+pub mod regscan;
 pub mod security;
 pub mod setupapi;
 pub mod spd;
