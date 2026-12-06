@@ -229,16 +229,27 @@ fn append_deep_information(ctx: &Ctx, out: &mut Out, ram: bool) {
             names,
             associated_games,
         } => {
-            out.text(&format!(
-                "Cannot read deep hardware data right now: {names} is running."
-            ));
+            let joined = names.join(", ");
+            super::system::fit_names(
+                out,
+                &format!("Cannot read deep hardware data right now: {joined} is running."),
+                "Cannot read deep hardware data right now. Running:",
+                names,
+            );
             if ram {
-                out.text(&format!(
-                    "SPD (driver): Skipped - anti-cheat detected ({names})"
-                ));
+                super::system::fit_names(
+                    out,
+                    &format!("SPD (driver): Skipped - anti-cheat detected ({joined})"),
+                    "SPD (driver): Skipped - anti-cheat detected",
+                    names,
+                );
             }
-            for games in associated_games {
-                out.text(games);
+            for (name, games) in associated_games {
+                super::system::tree_list(
+                    out,
+                    &format!("Associated games ({name}; active title unknown):"),
+                    games,
+                );
             }
         }
     }
