@@ -6,7 +6,7 @@ use crate::{
     win::{
         self,
         iphlp::{self, Neighbor},
-        process,
+        process, registry,
     },
 };
 use std::{
@@ -17,6 +17,7 @@ use std::{
 use windows::Win32::Networking::WinSock::NlnsIncomplete;
 
 const EMPTY_STATUS: &str = "No relevant dynamic ARP entries found.";
+const NETWORK_LIST: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList";
 
 enum Cache {
     Native(Vec<Neighbor>),
@@ -25,6 +26,12 @@ enum Cache {
 
 /// Collects this hardware section through the shared output builder.
 pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
+    append_cache(out);
+    append_saved_networks(out);
+    Ok(())
+}
+
+fn append_cache(out: &mut Out) {
     let native = || iphlp::neighbor_table().map(Cache::Native);
     let fallback = || arp_exe().map(Cache::ArpExe);
     // C# parity: ArpInfo.cs:24-40. A successful empty table must not trigger arp.exe.
@@ -33,7 +40,7 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             if !entries.iter().any(relevant_neighbor) {
                 format_neighbors(&entries, &HashMap::new(), out);
                 out.trim_end();
-                return Ok(());
+                return;
             }
             let names = match iphlp::interface_names() {
                 Ok(names) => names,
@@ -42,7 +49,7 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
                     format_neighbors(&entries, &HashMap::new(), out);
                     out.text(&format!("Interface name lookup: {error}"));
                     out.trim_end();
-                    return Ok(());
+                    return;
                 }
             };
             format_neighbors(&entries, &names, out);
@@ -66,7 +73,110 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     }
     // C# parity: ArpInfo.cs:29,36,40. Trim the body, preserving identifier/source records.
     out.trim_end();
-    Ok(())
+}
+
+struct SavedNetwork {
+    name: String,
+    named: bool,
+    guid: String,
+    gateways: Vec<String>,
+}
+
+fn append_saved_networks(out: &mut Out) {
+    let networks = match saved_networks(out) {
+        Ok(networks) if networks.is_empty() => return,
+        Ok(networks) => Ok(networks),
+        Err(error) if matches!(error.code, 2 | 3) => return,
+        Err(error) => Err(error),
+    };
+    out.blank().blank().text("[Saved networks]");
+    match networks {
+        Ok(networks) => {
+            for network in &networks {
+                let mut items = vec![
+                    ("Network", network.name.as_str(), network.named),
+                    ("Profile GUID", network.guid.as_str(), true),
+                ];
+                items.extend(
+                    network
+                        .gateways
+                        .iter()
+                        .map(|mac| ("Gateway MAC", mac.as_str(), true)),
+                );
+                super::system::tree(out, &items);
+            }
+        }
+        Err(error) => {
+            out.info("Saved networks", &format!("Unavailable ({error})"));
+        }
+    }
+    out.trim_end();
+}
+
+fn saved_networks(out: &mut Out) -> win::Result<Vec<SavedNetwork>> {
+    let profiles = registry::subkeys(&format!(r"{NETWORK_LIST}\Profiles"))?;
+    let mut gateways = Vec::<(String, String)>::new();
+    for kind in ["Managed", "Unmanaged"] {
+        let base = format!(r"{NETWORK_LIST}\Signatures\{kind}");
+        let signatures = match registry::subkeys(&base) {
+            Ok(signatures) => signatures,
+            Err(error) => {
+                if !matches!(error.code, 2 | 3) {
+                    out.fallback_failed("registry (NetworkList signatures)", &error);
+                }
+                continue;
+            }
+        };
+        for signature in signatures {
+            let path = format!(r"{base}\{signature}");
+            let (Ok(guid), Ok(mac)) = (
+                registry::read_string(&path, "ProfileGuid"),
+                registry::read_binary(&path, "DefaultGatewayMac"),
+            ) else {
+                continue;
+            };
+            if mac.is_empty() || mac.iter().all(|byte| *byte == 0) {
+                continue;
+            }
+            let mac = mac
+                .iter()
+                .map(|byte| format!("{byte:02X}"))
+                .collect::<Vec<_>>()
+                .join(":");
+            if !gateways
+                .iter()
+                .any(|(g, m)| g.eq_ignore_ascii_case(&guid) && *m == mac)
+            {
+                gateways.push((guid, mac));
+            }
+        }
+    }
+    Ok(profiles
+        .into_iter()
+        .map(|guid| {
+            let (name, named) = match registry::read_string(
+                &format!(r"{NETWORK_LIST}\Profiles\{guid}"),
+                "ProfileName",
+            ) {
+                Ok(name) => (name, true),
+                Err(error) if matches!(error.code, 2 | 3) => {
+                    ("Unavailable (not present)".to_owned(), false)
+                }
+                Err(error) => (format!("Unavailable ({error})"), false),
+            };
+            let gateways = gateways
+                .iter()
+                .filter(|(g, _)| g.eq_ignore_ascii_case(&guid))
+                .map(|(_, mac)| mac.clone())
+                .collect();
+            SavedNetwork {
+                name,
+                named,
+                guid,
+                gateways,
+            }
+        })
+        .collect())
 }
 
 fn arp_exe() -> win::Result<process::Output> {

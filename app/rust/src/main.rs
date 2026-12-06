@@ -16,6 +16,7 @@ enum Mode {
     RawSmbios(PathBuf),
     Ghosts(PathBuf),
     Logs(PathBuf),
+    OldCopies(PathBuf, PathBuf),
 }
 struct Options {
     mode: Mode,
@@ -26,9 +27,10 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     // Retain the destination even if parsing or initialization fails.
     let output_path = args
-        .windows(2)
-        .find(|pair| is_output_switch(&pair[0]))
-        .map(|pair| Path::new(&pair[1]));
+        .iter()
+        .position(|arg| is_output_switch(arg))
+        .and_then(|i| args.get(i + if args[i] == "--old-copies" { 2 } else { 1 }))
+        .map(Path::new);
     let switch_mode = args.iter().any(|arg| is_output_switch(arg));
     std::panic::set_hook(Box::new(|info| {
         if win::is_guarded() {
@@ -51,8 +53,10 @@ fn main() -> ExitCode {
         if !win::security::is_admin() {
             return Err("HWIDChecker requires administrator privileges.".to_owned());
         }
-        hwidchecker::update::cleanup_old_executables();
-        win::pawnio::recover();
+        if !args.iter().any(|arg| arg == "--old-copies") {
+            hwidchecker::update::cleanup_old_executables();
+            win::pawnio::recover();
+        }
         parse_options(args.iter().cloned()).and_then(run)
     };
     let result = if switch_mode {
@@ -89,7 +93,7 @@ fn main() -> ExitCode {
 fn is_output_switch(arg: &OsStr) -> bool {
     matches!(
         arg.to_str(),
-        Some("--dump" | "--time" | "--dump-raw-smbios" | "--ghosts" | "--logs")
+        Some("--dump" | "--time" | "--dump-raw-smbios" | "--ghosts" | "--logs" | "--old-copies")
     )
 }
 
@@ -116,6 +120,16 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options, String
         }
         if mode.is_some() {
             return Err("Use one output switch at a time".to_owned());
+        }
+        if flag == "--old-copies" {
+            let before = args
+                .next()
+                .ok_or("--old-copies requires a Before export and an output file")?;
+            let path = args
+                .next()
+                .ok_or("--old-copies requires a Before export and an output file")?;
+            mode = Some(Mode::OldCopies(before.into(), path.into()));
+            continue;
         }
         let path = PathBuf::from(
             args.next()
@@ -214,6 +228,18 @@ fn run(options: Options) -> Result<(), String> {
                 text.push_str("\r\n");
             }
             write(&path, text)
+        }
+        Mode::OldCopies(before_path, path) => {
+            let before = report::compare::read(&before_path).map_err(|e| e.message().to_owned())?;
+            let sections = hw::collect_all(None, &|_, _| {});
+            let result = report::old_copies::find(
+                &before,
+                &before_path,
+                &sections,
+                &std::sync::atomic::AtomicBool::new(false),
+                &|_| {},
+            )?;
+            write(&path, result.to_text())
         }
     }
 }

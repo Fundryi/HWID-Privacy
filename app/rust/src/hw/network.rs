@@ -88,7 +88,7 @@ impl Adapter {
 }
 
 /// Collects this hardware section through the shared output builder.
-pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
+pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     out.source("WMI");
     // C# parity: NetworkInfo.cs:86,92-100. Keep WMI enumeration order and DeviceID semantics.
     let adapters: Vec<_> = wmi::query(wmi::Namespace::Cimv2, "SELECT * FROM Win32_NetworkAdapter")?
@@ -99,13 +99,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     if adapters.is_empty() {
         return Ok(());
     }
-    let hardware_ids = match ctx.hardware_ids() {
-        Ok(map) => Some(map),
-        Err(error) => {
-            out.fallback_failed("SetupAPI", &error);
-            None
-        }
-    };
     let interfaces = match iphlp::interface_table() {
         Ok(rows) => rows,
         Err(error) => {
@@ -123,9 +116,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         out.fallback_failed("NDIS OID", error);
     }
     let mut sources = vec!["WMI"];
-    if hardware_ids.is_some() {
-        sources.push("SetupAPI");
-    }
     if !interfaces.is_empty() {
         sources.push("native");
     }
@@ -148,10 +138,7 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         } else {
             false
         };
-        let hardware_id = hardware_ids
-            .and_then(|map| map.get(&adapter.pnp_device_id.to_uppercase()))
-            .map(String::as_str);
-        append_adapter(adapter, hardware_id, permanent.as_deref(), overridden, out);
+        append_adapter(adapter, permanent.as_deref(), overridden, out);
         if let Some(address) = oid
             .addresses
             .get(&adapter.pnp_device_id.to_ascii_uppercase())
@@ -170,14 +157,14 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         if let Some(error) = override_error {
             out.text(&format!("MAC override lookup: {error}"));
         }
+        match adapter.guid.as_deref().filter(|guid| !guid.is_empty()) {
+            Some(guid) => out.id("Interface GUID", guid),
+            None => out.info("Interface GUID", "Not present"),
+        };
         // C# parity: NetworkInfo.cs:139-143. No trailing item separator.
         if index + 1 < adapters.len() {
             out.separator();
         }
-    }
-    if let Err(error) = ctx.hardware_ids() {
-        // No alternate source can supply the missing first SetupAPI hardware ID (AD-03).
-        out.text(&format!("Hardware ID lookup: {error}"));
     }
     sources.dedup();
     out.source(&sources.join(" + "));
@@ -258,7 +245,6 @@ fn permanent_mac(guid: Option<&str>, rows: &[Interface], out: &mut Out) -> Optio
 
 fn append_adapter(
     adapter: &Adapter,
-    hardware_id: Option<&str>,
     permanent: Option<&str>,
     registry_overridden: bool,
     out: &mut Out,
@@ -271,9 +257,6 @@ fn append_adapter(
             "Adapter Type",
             &simplify_adapter_type(&adapter.adapter_type),
         );
-    if let Some(hardware_id) = hardware_id {
-        out.id("Hardware ID", hardware_id);
-    }
     let current = adapter.mac.as_deref().unwrap_or_default();
     let overridden = match permanent {
         Some(permanent) => !current.is_empty() && !report::eq_ignore_case(current, permanent),
@@ -370,7 +353,6 @@ mod tests {
     #[derive(serde::Deserialize)]
     struct Case {
         adapter: Adapter,
-        hardware_id: Option<String>,
         interface_guid: Option<String>,
         permanent: Vec<u8>,
         length: u32,
@@ -401,7 +383,6 @@ mod tests {
                 let permanent = permanent_mac(case.adapter.guid.as_deref(), &interfaces, &mut out);
                 append_adapter(
                     &case.adapter,
-                    case.hardware_id.as_deref(),
                     permanent.as_deref(),
                     case.registry_overridden,
                     &mut out,

@@ -3,6 +3,7 @@
 use crate::win::Error;
 
 pub mod compare;
+pub mod old_copies;
 
 #[derive(Clone, Debug, Default)]
 pub struct Section {

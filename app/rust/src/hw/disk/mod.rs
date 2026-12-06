@@ -27,14 +27,13 @@ struct DiskInfo {
     serial: String,
     nvme_ids: Vec<(&'static str, String)>,
     firmware: String,
-    hardware_id: Option<(String, bool)>,
-    volumes: Vec<(String, String)>,
+    volumes: Vec<(String, String, Option<String>)>,
     details: Vec<(String, String, bool)>,
     failures: Vec<String>,
 }
 
 /// Collects this hardware section through the shared output builder.
-pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
+pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     let rows = wmi::query(
         Namespace::Cimv2,
         "SELECT DeviceID, Model, SerialNumber, FirmwareRevision, Index, PNPDeviceID FROM Win32_DiskDrive",
@@ -89,13 +88,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             PhysicalDiskIds::default()
         }
     };
-    let hardware_ids = ctx.hardware_ids();
-    match &hardware_ids {
-        Ok(_) => sources.push("SetupAPI (Ctx)"),
-        Err(error) => {
-            out.fallback_failed("SetupAPI hardware IDs", error);
-        }
-    }
     let mut disks = Vec::new();
     // Native work completes independently; consume results in the original WMI
     // order so rendering, identity precedence and source/failure order stay intact.
@@ -131,16 +123,8 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             volumes: volumes
                 .iter()
                 .filter(|v| v.physical == device_id)
-                .map(|v| (v.letter.clone(), v.serial.clone()))
+                .map(|v| (v.letter.clone(), v.serial.clone(), v.ntfs_serial.clone()))
                 .collect(),
-            hardware_id: match &hardware_ids {
-                Ok(ids) => row
-                    .str("PNPDeviceID")
-                    .and_then(|p| ids.get(&p.to_uppercase()).cloned())
-                    .filter(|id| !id.is_empty())
-                    .map(|id| (id, true)),
-                Err(error) => Some((error.to_string(), false)),
-            },
             device_id,
             model: value("Model", "Unknown Model"),
             serial: value("SerialNumber", "Unknown Serial"),

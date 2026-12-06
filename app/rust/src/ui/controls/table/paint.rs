@@ -218,6 +218,7 @@ impl TableData {
                 RowId::Field(_, _) => {
                     let verdict = if model.verdicts() && row.identifier && !row.not_unique {
                         match row.kind {
+                            Change::Same if row.weak => Some(theme::WARNING),
                             Change::Same => Some(theme::DANGER),
                             Change::Changed => Some(theme::SUCCESS),
                             _ => None,
@@ -441,6 +442,7 @@ fn count_parts(row: &Row) -> Vec<(String, Color)> {
     for (n, caption, color) in [
         (row.counts[1], captions[2].as_str(), theme::SUCCESS),
         (row.counts[0], captions[0].as_str(), theme::DANGER),
+        (row.extras[4], "weak", theme::WARNING),
         (row.extras[0], "safe", theme::COMPARE_SAFE),
         (row.extras[1], "added", theme::INFO),
         (row.extras[2], "removed", theme::INFO),
@@ -491,6 +493,9 @@ fn paint_tag(
         let (text, color, fill) = match row.kind {
             Change::Changed if verdict => {
                 ("changed", theme::SUCCESS, Some(theme::COMPARE_CHANGED_FILL))
+            }
+            Change::Same if verdict && row.weak => {
+                ("weak", theme::WARNING, Some(theme::COMPARE_WEAK_FILL))
             }
             Change::Same if verdict => ("unchanged", theme::DANGER, Some(theme::COMPARE_SAME_FILL)),
             Change::Changed => ("changed", theme::SECONDARY, None),

@@ -21,6 +21,7 @@ use windows::Win32::{
     System::{
         Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode},
         Ioctl::*,
+        WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE},
     },
 };
 use windows::core::PCWSTR;
@@ -58,6 +59,7 @@ pub struct DiskLayout {
     pub disk_id: String,
     /// Nonzero GPT partition GUIDs in on-disk order.
     pub partition_guids: Vec<String>,
+    pub partition_numbers: Vec<u32>,
 }
 
 /// One successfully mapped fixed or removable volume.
@@ -66,6 +68,7 @@ pub struct Volume {
     pub disk_number: u32,
     /// Eight uppercase hexadecimal volume-serial digits.
     pub serial: String,
+    pub ntfs_serial: Option<Result<String>>,
 }
 
 // The frozen synchronous IOCTL helper cannot cancel a driver call. Abandon only
@@ -307,9 +310,7 @@ pub fn volume(letter: char) -> Result<Option<Volume>> {
         let root = wide::to_wide(&format!("{letter}:\\"));
         // SAFETY: root is a live, NUL-terminated UTF-16 path.
         let kind = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) };
-        // DRIVE_REMOVABLE=2, DRIVE_FIXED=3 (winbase.h). The constants' generated
-        // WindowsProgramming module is not enabled in the frozen Cargo features.
-        if !matches!(kind, 2 | 3) {
+        if !matches!(kind, DRIVE_REMOVABLE | DRIVE_FIXED) {
             return Ok(None);
         }
         let handle = ioctl::open_device(&format!(r"\\.\{letter}:"), 0)?;
@@ -329,7 +330,8 @@ pub fn volume(letter: char) -> Result<Option<Volume>> {
             ));
         }
         let mut serial = 0;
-        // SAFETY: root stays live and serial is the only writable output requested.
+        let mut file_system = [0_u16; 32];
+        // SAFETY: root stays live; serial and the file-system buffer are writable outputs.
         unsafe {
             GetVolumeInformationW(
                 PCWSTR(root.as_ptr()),
@@ -337,15 +339,36 @@ pub fn volume(letter: char) -> Result<Option<Volume>> {
                 Some(&mut serial),
                 None,
                 None,
-                None,
+                Some(&mut file_system),
             )
         }
         .map_err(|e| Error::from_win("GetVolumeInformationW", e))?;
+        let ntfs_serial = if wide::from_wide(&file_system) == "NTFS" {
+            Some(ntfs_serial(letter))
+        } else {
+            None
+        };
         Ok(Some(Volume {
             disk_number,
             serial: format!("{serial:08X}"),
+            ntfs_serial,
         }))
     })
+}
+
+fn ntfs_serial(letter: char) -> Result<String> {
+    let handle = ioctl::open_device(&format!(r"\\.\{letter}:"), GENERIC_READ.0)?;
+    let data = ioctl::device_io_control(
+        &handle,
+        FSCTL_GET_NTFS_VOLUME_DATA,
+        &[],
+        size_of::<NTFS_VOLUME_DATA_BUFFER>(),
+    )?;
+    let serial = bytes::<8>(
+        &data,
+        offset_of!(NTFS_VOLUME_DATA_BUFFER, VolumeSerialNumber),
+    )?;
+    Ok(format!("{:016X}", u64::from_le_bytes(serial)))
 }
 
 /// Reads the selected VPD identifier through the shared device/IOCTL helpers.
@@ -1483,6 +1506,7 @@ fn parse_layout(data: &[u8]) -> Result<Option<DiskLayout>> {
         )
     };
     let mut partition_guids = Vec::new();
+    let mut partition_numbers = Vec::new();
     if is_gpt {
         for i in 0..count {
             let offset = HEADER + i * size_of::<PARTITION_INFORMATION_EX>();
@@ -1500,6 +1524,10 @@ fn parse_layout(data: &[u8]) -> Result<Option<DiskLayout>> {
                 )?;
                 if guid != [0; 16] {
                     partition_guids.push(guid_text(guid));
+                    partition_numbers.push(dword(
+                        data,
+                        offset + offset_of!(PARTITION_INFORMATION_EX, PartitionNumber),
+                    )?);
                 }
             }
         }
@@ -1508,6 +1536,7 @@ fn parse_layout(data: &[u8]) -> Result<Option<DiskLayout>> {
         is_gpt,
         disk_id,
         partition_guids,
+        partition_numbers,
     }))
 }
 

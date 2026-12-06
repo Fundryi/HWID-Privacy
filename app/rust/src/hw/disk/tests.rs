@@ -163,7 +163,6 @@ fn repeated_unit_ids_keep_legacy_output_and_shared_controller_context() {
         serial: format!("S6PUNF0R81234{n}X"),
         nvme_ids: vec![("NVMe Controller Serial", "CTRL-7C29D4".into())],
         firmware: "SVT02B6Q".into(),
-        hardware_id: None,
         volumes: vec![],
         details: vec![
             ("Adapter Serial".into(), "CTRL-7C29D4".into(), true),
@@ -209,7 +208,6 @@ fn ata_partial_failure_retains_tree_and_records_value_free_diagnostics() {
         serial: "S6PUNF0R812345X".into(),
         nvme_ids: vec![],
         firmware: "SVT02B6Q".into(),
-        hardware_id: None,
         volumes: vec![],
         details: vec![],
         failures: vec![],
@@ -255,11 +253,14 @@ fn disk_tree_text_and_identifier_records() {
                 ),
             ],
             firmware: "7B2QEXM7".into(),
-            hardware_id: Some(("SCSI\\DiskNVMe_Example_2TB".into(), true)),
             failures: vec![],
             volumes: vec![
-                ("C".into(), "A1B2C3D4".into()),
-                ("F".into(), "79A34D81".into()),
+                (
+                    "C".into(),
+                    "A1B2C3D4".into(),
+                    Some("5E6F7A8BA1B2C3D4".into()),
+                ),
+                ("F".into(), "79A34D81".into(), None),
             ],
             details: vec![
                 (
@@ -286,7 +287,6 @@ fn disk_tree_text_and_identifier_records() {
             serial: "Unknown Serial".into(),
             nvme_ids: vec![],
             firmware: String::new(),
-            hardware_id: None,
             volumes: vec![],
             details: vec![],
             failures: vec![
@@ -303,12 +303,12 @@ fn disk_tree_text_and_identifier_records() {
     assert_eq!(section.body, expected["body"]);
     for value in [
         "A1B2C3D4",
+        "5E6F7A8BA1B2C3D4",
         "79A34D81",
         "S6P8NX0W418725",
         "S6Z2NS0W847261P",
         "002538B49C7216D0",
         "6AB193E852CD4F70A4319027DB658CE2",
-        "SCSI\\DiskNVMe_Example_2TB",
         "50:00:C5:02:A9:37:16:B2",
         "72C3A490-8B16-4DF2-9A0C-6F21B497E853",
         "5E7AC148-3B72-4CB4-892A-73A1F624B8D9",

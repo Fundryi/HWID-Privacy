@@ -23,10 +23,19 @@ pub(super) fn render_disks(out: &mut Out, disks: &[DiskInfo]) {
         if disk.volumes.is_empty() {
             out.text("    ├── Drive: ").text("    │   └── Volume-SN: ");
         }
-        for (letter, serial) in &disk.volumes {
+        for (letter, serial, ntfs_serial) in &disk.volumes {
             out.text(&format!("    ├── Drive: {letter}"));
-            out.text(&format!("    │   └── Volume-SN: {serial}"))
-                .id_value(serial);
+            match ntfs_serial {
+                Some(ntfs) => out
+                    .text(&format!(
+                        "    │   └── Volume-SN: {serial} | NTFS Serial: {ntfs}"
+                    ))
+                    .id_value(serial)
+                    .id_value(ntfs),
+                None => out
+                    .text(&format!("    │   └── Volume-SN: {serial}"))
+                    .id_value(serial),
+            };
         }
         out.text(&format!("    ├── Model: {}", disk.model));
         out.text(&format!("    ├── Serial: {}", disk.serial))
@@ -34,13 +43,6 @@ pub(super) fn render_disks(out: &mut Out, disks: &[DiskInfo]) {
         for (label, value) in &disk.nvme_ids {
             out.text(&format!("    ├── {label}: {value}"))
                 .id_value(value);
-        }
-        if let Some((id, identifier)) = &disk.hardware_id {
-            out.text(&format!("    ├── Hardware ID: {id}"));
-            // An error is display text, not an identifier.
-            if *identifier {
-                out.id_value(id);
-            }
         }
         let prefix = if disk.details.is_empty() {
             "└──"
@@ -143,11 +145,10 @@ pub(super) fn identity_displayed(disk: &DiskInfo, value: &str) -> bool {
     same(&disk.serial)
         || disk.nvme_ids.iter().any(|(_, old)| same(old))
         || disk.details.iter().any(|(_, old, id)| *id && same(old))
-        || disk.volumes.iter().any(|(_, old)| same(old))
         || disk
-            .hardware_id
-            .as_ref()
-            .is_some_and(|(old, id)| *id && same(old))
+            .volumes
+            .iter()
+            .any(|(_, old, ntfs)| same(old) || ntfs.as_deref().is_some_and(same))
 }
 
 /// Reject only added unit identities; adapter/controller/port identities can be
@@ -385,7 +386,6 @@ mod descriptor_tests {
             serial: "S6PUNF0R812345X".into(),
             nvme_ids: vec![],
             firmware: "SVT02B6Q".into(),
-            hardware_id: None,
             volumes: vec![],
             details: vec![],
             failures: vec![],
@@ -440,7 +440,6 @@ mod descriptor_tests {
                 ("NVMe Namespace UUID", uuid.into()),
             ],
             firmware: "2B2QGXA7".into(),
-            hardware_id: None,
             volumes: Vec::new(),
             details: Vec::new(),
             failures: Vec::new(),

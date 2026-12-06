@@ -11,9 +11,9 @@ use windows::{
         Foundation::{NTSTATUS, RtlNtStatusToDosError},
         Security::Cryptography::{
             BCRYPT_ALG_HANDLE, BCRYPT_HASH_HANDLE, BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS,
-            BCRYPT_SHA1_ALGORITHM, BCRYPT_SHA256_ALGORITHM, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-            BCryptCloseAlgorithmProvider, BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash,
-            BCryptGenRandom, BCryptHashData, BCryptOpenAlgorithmProvider,
+            BCRYPT_SHA256_ALGORITHM, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptCloseAlgorithmProvider,
+            BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash, BCryptGenRandom, BCryptHashData,
+            BCryptOpenAlgorithmProvider,
         },
         System::Diagnostics::Debug::{
             FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS, FormatMessageW,
@@ -175,12 +175,6 @@ pub(crate) fn sha256_bytes(bytes: &[u8]) -> Result<String> {
     let hash = Hash::new(BCRYPT_SHA256_ALGORITHM)?;
     hash.add(bytes)?;
     hash.finish()
-}
-
-pub(crate) fn sha1_bytes(bytes: &[u8]) -> Result<[u8; 20]> {
-    let hash = Hash::new(BCRYPT_SHA1_ALGORITHM)?;
-    hash.add(bytes)?;
-    hash.digest()
 }
 
 /// Generates an unpredictable name component with the Windows system RNG.
@@ -471,10 +465,6 @@ mod tests {
         assert_eq!(
             sha256_bytes(b"abc").expect("CNG"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert_eq!(
-            hex(&sha1_bytes(b"abc").expect("CNG")),
-            "a9993e364706816aba3e25717850c26c9cd0d89d"
         );
     }
 }

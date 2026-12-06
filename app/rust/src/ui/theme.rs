@@ -371,6 +371,7 @@ pub mod glyph {
     pub const HISTORY: char = '\u{E81C}';
     /// `Copy`: Copy section.
     pub const COPY: char = '\u{E8C8}';
+    pub const SEARCH: char = '\u{E721}';
     /// `StatusCircleRing`: the circle under every message box symbol (the symbols are drawn
     /// stacked on it).
     pub const STATUS_RING: char = '\u{F138}';
@@ -429,21 +430,14 @@ pub const BUTTON_BORDER_SIZE: i32 = 1;
 // ---------------------------------------------------------------------------------------------
 
 /// `DefaultWindowWidth` x `DefaultWindowHeight` (client).
-pub const MAIN_CLIENT_SIZE: Size = size(1040, 800);
+pub const MAIN_CLIENT_SIZE: Size = size(1090, 800);
 /// `MinimumWindowWidth` x `MinimumWindowHeight` (outer).
 pub const MAIN_MIN_SIZE: Size = size(900, 750);
-/// `SidebarMinWidth` (scaled by DPI, owner Q1).
-pub const SIDEBAR_MIN_WIDTH: i32 = 240;
-/// `SidebarMaxWidth` (scaled by DPI, owner Q1).
-pub const SIDEBAR_MAX_WIDTH: i32 = 360;
-/// `SidebarWidthPercentage`.
-pub const SIDEBAR_WIDTH_PERCENT: i32 = 28;
+pub const SIDEBAR_MIN_WIDTH: i32 = 272;
 /// Sidebar panel padding.
 pub const SIDEBAR_PADDING: Pad = pad(0, 8, 0, 8);
 /// Sidebar item width = sidebar - margins - padding - scroll bar (once) - this inset (scaled).
 pub const SIDEBAR_ITEM_INSET: i32 = 12;
-/// Lower bound of the sidebar item width (scaled).
-pub const SIDEBAR_ITEM_MIN_WIDTH: i32 = 160;
 /// Sidebar title label height.
 pub const SIDEBAR_TITLE_HEIGHT: i32 = 34;
 /// Sidebar title label margin.
@@ -549,6 +543,7 @@ pub(crate) const COMPARE_SAFE: Color = Color::hex(0xA7F3D0);
 pub(crate) const COMPARE_SAFE_BORDER: Color = Color::hex(0x3F6052);
 pub(crate) const COMPARE_CHANGED_FILL: Color = Color::hex(0x192E23);
 pub(crate) const COMPARE_SAME_FILL: Color = Color::hex(0x311E21);
+pub(crate) const COMPARE_WEAK_FILL: Color = Color::hex(0x322C16);
 pub(crate) const COMPARE_ADDED_FILL: Color = Color::hex(0x1C2634);
 pub(crate) const COMPARE_REMOVED_FILL: Color = Color::hex(0x202024);
 pub(crate) const COMPARE_MOVED_FILL: Color = Color::hex(0x222226);

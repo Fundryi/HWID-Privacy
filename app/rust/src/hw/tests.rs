@@ -463,25 +463,14 @@ fn anticheat_guidance_preserves_bytes_sources_ids_and_export_context() {
             detail: "arbitrary enumeration string must stay private".into(),
         },
     };
-    let clear = "Anti-cheat: No supported anti-cheat detected (snapshot only)\r\n";
-    let unknown = concat!(
-        "Anti-cheat: Status unavailable\r\n",
-        "Hardware check may be less reliable. Optional driver reads are disabled because anti-cheat status could not be verified.\r\n"
-    );
-    let found = concat!(
-        "Anti-cheat: Running or detected (Riot Vanguard, Hyperion / Byfron, Valve Anti-Cheat / VACnet)\r\n",
-        "Hardware check may be less reliable while anti-cheat is active. Some hardware tools refuse to run.\r\n",
-        "Anti-cheat evidence: Riot Vanguard (kernel anti-cheat); service: vgc; loaded driver: vgk.sys\r\n",
-        "Anti-cheat evidence: Hyperion / Byfron (intrusive); process: RobloxPlayerBeta.exe\r\n",
-        "Anti-cheat evidence: Valve Anti-Cheat / VACnet (lightweight); process: cs2.exe\r\n"
-    );
-    for (version, entries, failures, guidance) in [
-        (Some(1), Vec::new(), Vec::new(), clear),
-        (None, Vec::new(), Vec::new(), unknown),
-        (Some(2), Vec::new(), Vec::new(), unknown),
-        (Some(1), Vec::new(), vec![failure.clone()], unknown),
-        (Some(1), detected.clone(), Vec::new(), found),
-        (Some(1), detected, vec![failure], found),
+    let guidance = "";
+    for (version, entries, failures) in [
+        (Some(1), Vec::new(), Vec::new()),
+        (None, Vec::new(), Vec::new()),
+        (Some(2), Vec::new(), Vec::new()),
+        (Some(1), Vec::new(), vec![failure.clone()]),
+        (Some(1), detected.clone(), Vec::new()),
+        (Some(1), detected, vec![failure]),
     ] {
         let snapshot = Detection {
             database_version: version,
@@ -511,7 +500,8 @@ fn anticheat_guidance_preserves_bytes_sources_ids_and_export_context() {
             format!("{}{guidance}", report::masked(&baseline).body)
         );
         assert!(!section.body.contains("VALORANT"));
-        assert!(!section.body.contains("Cannot read deep hardware"));
+        assert!(!section.body.contains("nti-cheat"));
+        assert!(!section.body.contains("RAM chip serials"));
         assert!(!section.body.contains("Deep data unavailable"));
         let unchanged = Section {
             title: "RAM MODULES",
@@ -537,7 +527,7 @@ fn anticheat_guidance_preserves_bytes_sources_ids_and_export_context() {
             assert!(!diagnostics.contains("arbitrary enumeration string"));
         }
     }
-    assert_eq!(PROVIDERS.len(), 15);
+    assert_eq!(PROVIDERS.len(), 16);
 }
 
 #[test]
@@ -618,6 +608,16 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
         Layer::Process,
         "GENSHINIMPACT.EXE",
     );
+    let vanguard = DetectedAntiCheat {
+        boot_resident: true,
+        ..family(
+            "Riot Vanguard",
+            Gate::Must,
+            &["VALORANT"],
+            Layer::Service,
+            "vgc",
+        )
+    };
     let should = family(
         "Hyperion / Byfron",
         Gate::Should,
@@ -682,8 +682,8 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
         ),
         (
             Detection::default(),
-            "Cannot read deep hardware data right now: anti-cheat status could not be verified.",
-            Some("SPD (driver): Skipped - anti-cheat status unavailable"),
+            "RAM chip serials (SPD) skipped: anti-cheat status could not be checked.\r\n",
+            Some("SPD (driver): Skipped - anti-cheat status could not be checked\r\n"),
         ),
         (
             Detection {
@@ -691,8 +691,8 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
                 failed_layers: vec![failure.clone()],
                 ..clear.clone()
             },
-            "Cannot read deep hardware data right now: anti-cheat status could not be verified.",
-            Some("SPD (driver): Skipped - anti-cheat status unavailable"),
+            "RAM chip serials (SPD) skipped: anti-cheat status could not be checked.\r\n",
+            Some("SPD (driver): Skipped - anti-cheat status could not be checked\r\n"),
         ),
         (
             Detection {
@@ -700,18 +700,34 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
                 failed_layers: vec![failure.clone()],
                 ..clear.clone()
             },
-            "Cannot read deep hardware data right now: Genshin Impact / miHoYo / HoYoverse Protect, Hyperion / Byfron is running.",
+            "RAM chip serials (SPD) skipped: miHoYo / HoYoverse Protect, Hyperion / Byfron is running.\r\nClose the game and press Refresh.\r\n",
             Some(
-                "SPD (driver): Skipped - anti-cheat detected (Genshin Impact / miHoYo / HoYoverse Protect, Hyperion / Byfron)",
+                "SPD (driver): Skipped - miHoYo / HoYoverse Protect, Hyperion / Byfron is running\r\n",
             ),
+        ),
+        (
+            Detection {
+                detected: vec![must.clone(), dont.clone()],
+                ..clear.clone()
+            },
+            "RAM chip serials (SPD) skipped: miHoYo / HoYoverse Protect is running.\r\nClose Genshin Impact and press Refresh.\r\n",
+            Some("SPD (driver): Skipped - miHoYo / HoYoverse Protect is running\r\n"),
+        ),
+        (
+            Detection {
+                detected: vec![vanguard],
+                ..clear.clone()
+            },
+            "RAM chip serials (SPD) skipped: Riot Vanguard runs all the time while installed.\r\n",
+            Some("SPD (driver): Skipped - Riot Vanguard is running\r\n"),
         ),
         (
             Detection {
                 detected: vec![should],
                 ..clear.clone()
             },
-            "Cannot read deep hardware data right now: Hyperion / Byfron is running.",
-            Some("SPD (driver): Skipped - anti-cheat detected (Hyperion / Byfron)"),
+            "RAM chip serials (SPD) skipped: Hyperion / Byfron is running. Close the game and press Refresh.\r\n",
+            Some("SPD (driver): Skipped - Hyperion / Byfron is running\r\n"),
         ),
     ] {
         for title in ["SYSTEM INFORMATION", "RAM MODULES", "CPU"] {
@@ -732,6 +748,14 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
             });
             on.anticheat.set(snapshot.clone()).unwrap();
             if snapshot.gate_decision() != win::anticheat::GateDecision::Clear {
+                let unrequested = Ctx::with_options(CollectionOptions {
+                    deep_hardware_information: true,
+                });
+                unrequested.anticheat.set(snapshot.clone()).unwrap();
+                assert_eq!(
+                    collect_provider(&provider, &unrequested).body,
+                    baseline.body
+                );
                 on.prepare_deep_information();
                 assert!(
                     on.deep_spd.get().is_none(),
@@ -764,12 +788,8 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
             );
             assert!(!section.body.contains("Valve Anti-Cheat"));
             assert!(!section.body.contains("Honkai: Star Rail"));
-            if section.body.contains("Hyperion") {
-                assert!(section.body.contains(
-                    "Associated games (Hyperion / Byfron; active title unknown): Roblox"
-                ));
-                assert!(!section.body.contains("Roblox / Hyperion"));
-            }
+            assert!(!section.body.contains("Associated games"));
+            assert!(!section.body.contains("Roblox"));
             assert_eq!(
                 report::masked(&section)
                     .body
@@ -777,6 +797,12 @@ fn deep_option_preserves_off_bytes_and_names_only_blocking_evidence() {
                 section.body.strip_prefix(&baseline.body)
             );
             assert!(full_report(std::slice::from_ref(&section)).contains(expected));
+            assert!(
+                section
+                    .body
+                    .lines()
+                    .all(|line| line.encode_utf16().count() <= 96)
+            );
             // A cached outcome is reused; no fresh detector or hardware-source call exists here.
             assert!(std::ptr::eq(
                 on.deep_information_status().unwrap(),

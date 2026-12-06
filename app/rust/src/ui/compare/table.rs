@@ -24,11 +24,12 @@ pub(crate) struct Row {
     pub kind: Kind,
     pub identifier: bool,
     pub not_unique: bool,
+    pub weak: bool,
     pub generic: [bool; 2],
     pub flat: bool,
     pub expanded: bool,
     pub counts: [usize; 2],
-    pub extras: [usize; 4],
+    pub extras: [usize; 5],
     pub unchanged: Option<usize>,
 }
 
@@ -44,11 +45,12 @@ impl Row {
             kind: Kind::Same,
             identifier: false,
             not_unique: false,
+            weak: false,
             generic: [false; 2],
             flat: false,
             expanded: false,
             counts: [0; 2],
-            extras: [0; 4],
+            extras: [0; 5],
             unchanged: None,
         }
     }
@@ -84,7 +86,7 @@ pub struct Table {
     notice: Option<String>,
     pub(crate) all: bool,
     pub(crate) counts: [usize; 2],
-    pub(crate) extras: [usize; 4],
+    pub(crate) extras: [usize; 5],
     pub(crate) filters: [bool; 4],
     pub(crate) shared_list: String,
 }
@@ -96,6 +98,14 @@ impl Table {
             .iter()
             .flat_map(|device| &device.fields)
             .map(|row| [row.before.as_str(), row.after.as_str()])
+    }
+
+    pub(crate) fn has_lost_ids(&self) -> bool {
+        self.devices.iter().flat_map(|d| &d.fields).any(|f| {
+            matches!(f.kind, Kind::Changed | Kind::Removed)
+                && !f.not_unique
+                && (f.identifier || crate::report::compare::identifier_label(&f.label))
+        })
     }
 
     pub(crate) fn verdicts(&self) -> bool {
@@ -114,7 +124,7 @@ impl Table {
             notice: result.warning.clone(),
             all: false,
             counts: [0; 2],
-            extras: [0; 4],
+            extras: [0; 5],
             filters: [true, true, false, false],
             shared_list: result.shared_list.clone(),
         };
@@ -163,6 +173,10 @@ impl Table {
                     field.kind = f.kind;
                     field.identifier = f.identifier;
                     field.not_unique = f.not_unique();
+                    field.weak = f.identifier
+                        && !field.not_unique
+                        && crate::report::compare::weak::reason(&entity.section, &f.label)
+                            .is_some();
                     field.generic = [
                         f.known_shared[0]
                             || f.before
@@ -193,20 +207,14 @@ impl Table {
                     field
                 })
                 .collect();
-            for field in &fields {
-                if table.notice.is_none() && field.not_unique {
-                    row.extras[0] += 1;
-                }
-                if table.notice.is_none() && field.identifier && !field.not_unique {
-                    let count = match field.kind {
-                        Kind::Same => Some(0),
-                        Kind::Changed => Some(1),
-                        _ => None,
-                    };
-                    if let Some(count) = count {
-                        row.counts[count] += 1;
-                        table.sections[section].row.counts[count] += 1;
-                        table.counts[count] += 1;
+            if table.notice.is_none() {
+                row.counts = tally(&fields);
+                for field in &fields {
+                    if field.not_unique {
+                        row.extras[0] += 1;
+                    }
+                    if field.weak && field.kind == Kind::Same {
+                        row.extras[4] += 1;
                     }
                 }
             }
@@ -230,6 +238,13 @@ impl Table {
         }
         for (i, section) in table.sections.iter_mut().enumerate() {
             let devices: Vec<_> = table.devices.iter().filter(|d| d.section == i).collect();
+            if table.notice.is_none() {
+                let fields: Vec<_> = devices.iter().flat_map(|d| d.fields.clone()).collect();
+                section.row.counts = tally(&fields);
+                for (total, count) in table.counts.iter_mut().zip(section.row.counts) {
+                    *total += count;
+                }
+            }
             if devices.iter().all(|d| d.group.row.kind == Kind::Same) {
                 section.row.unchanged = Some(devices.iter().map(|d| d.fields.len()).sum());
             }
@@ -452,6 +467,45 @@ impl Table {
     }
 }
 
+fn tally(fields: &[Row]) -> [usize; 2] {
+    let compact = |value: &str| -> String {
+        value
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let counted: Vec<_> = fields
+        .iter()
+        .filter(|field| {
+            !field.weak
+                && field.identifier
+                && !field.not_unique
+                && matches!(field.kind, Kind::Same | Kind::Changed)
+        })
+        .collect();
+    let ntfs: Vec<[String; 2]> = counted
+        .iter()
+        .filter(|field| field.label == "NTFS Serial")
+        .map(|field| [compact(&field.before), compact(&field.after)])
+        .collect();
+    let mut values = std::collections::HashMap::new();
+    for field in counted {
+        let volume = [compact(&field.before), compact(&field.after)];
+        if field.label == "Volume-SN"
+            && ntfs.iter().any(|serial| {
+                (0..2).any(|side| !volume[side].is_empty() && serial[side].ends_with(&volume[side]))
+            })
+        {
+            continue;
+        }
+        let key = volume[usize::from(field.generic[0])].clone();
+        *values.entry(key).or_insert(false) |= field.kind == Kind::Same;
+    }
+    let unchanged = values.values().filter(|same| **same).count();
+    [unchanged, values.len() - unchanged]
+}
+
 pub(crate) fn legend(counts: [usize; 2]) -> [String; 3] {
     if counts == [0; 2] {
         return [
@@ -476,4 +530,233 @@ fn trailing_position(heading: &str) -> &str {
         .last()
         .map(|(i, _)| i);
     start.map_or(heading, |i| &heading[i..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::report::compare::{compare, from_sections};
+    use std::path::Path;
+
+    #[test]
+    fn weak_rows_have_their_own_status_and_stay_out_of_the_spoof_counts() {
+        let table = |before: &str, after: &str| {
+            let side = |name: &str, product: &str| {
+                from_sections(
+                    &[Section {
+                        title: "SYSTEM INFORMATION",
+                        body: format!(
+                            "Computer Name: {name}\nMachine SID: S-1-5-21-2844193570-1457083921-3920175548\n{product}: 00330-80000-00000-AB719\n"
+                        ),
+                        ..Section::default()
+                    }],
+                    false,
+                )
+            };
+            let (before, after) = (
+                side(before, "Serial Number (Product ID)"),
+                side(after, "Product ID"),
+            );
+            let result = compare(&before, &after, Path::new("a"), Path::new("b"));
+            Table::new(&result, &before, &after)
+        };
+        let row = |table: &Table| {
+            let field = table.devices[0]
+                .fields
+                .iter()
+                .find(|f| f.label == "Computer Name")
+                .unwrap()
+                .clone();
+            let words = text::export(table, Path::new("a"), Path::new("b"), &|s| s);
+            (field, words)
+        };
+
+        let same = table("DESKTOP-7Q3M2KD", "DESKTOP-7Q3M2KD");
+        let (field, words) = row(&same);
+        assert!(field.weak && field.identifier && !field.not_unique);
+        assert_eq!(same.counts, [1, 0]);
+        assert_eq!(same.devices[0].group.row.extras[4], 2);
+        assert!(words.contains("  weak      Computer Name"), "{words}");
+        assert!(words.contains("  weak      Product ID"), "{words}");
+        assert!(words.contains("  unchanged Machine SID"), "{words}");
+        assert!(same.includes(&same.devices[0], &field));
+
+        let changed = table("DESKTOP-7Q3M2KD", "DESKTOP-4HN8TQ1");
+        let (field, words) = row(&changed);
+        assert!(field.weak && field.kind == Kind::Changed);
+        assert_eq!(changed.counts, [1, 0]);
+        assert_eq!(changed.devices[0].group.row.counts, [1, 0]);
+        assert_eq!(changed.sections[0].row.counts, [1, 0]);
+        assert_eq!(changed.devices[0].group.row.extras[4], 1);
+        assert!(words.contains("  changed   Computer Name"), "{words}");
+    }
+
+    fn live(sections: &[(&'static str, String)]) -> Export {
+        from_sections(
+            &sections
+                .iter()
+                .map(|(title, body)| Section {
+                    title,
+                    body: body.clone(),
+                    ..Section::default()
+                })
+                .collect::<Vec<_>>(),
+            false,
+        )
+    }
+
+    #[test]
+    fn repeated_identifier_values_count_once_per_section_and_unchanged_wins() {
+        const MAC: &str = "00:E0:4C:68:1A:F3";
+        const EK: &str = "9C41E7B28A5D03F6C1E94B7A2D8F0563E1B94C7A2F8D3065B1E7C49A2D5F8B30";
+        let side = |copy: &str, last_mac: &str, name: &str, blocks: bool| {
+            let shape = |text: String| {
+                if blocks {
+                    text
+                } else {
+                    crate::report::compare::combined_shape(&text)
+                }
+            };
+            live(&[
+                (
+                    "SYSTEM INFORMATION",
+                    shape(format!(
+                        "Computer Name: {name}\n\
+                         Profile SID: S-1-5-21-2844193570-1457083921-3920175548-1001\n\
+                         ├── Path: C:\\Users\\Alex\n\
+                         └── Matches Machine SID: Yes\n"
+                    )),
+                ),
+                (
+                    "BOOT CONFIGURATION",
+                    shape(format!(
+                        "Boot GUID: {{3f2a91c4-7e10-11ef-b2d7-00e04c681af3}}\n\
+                         ├── Type: Windows Boot Loader\n\
+                         └── Embedded MAC: {MAC}\n\
+                         \n\
+                         BCD Object GUID: {{8b0e5c27-7e10-11ef-b2d7-00e04c681af3}}\n\
+                         └── Embedded MAC: {MAC}\n\
+                         \n\
+                         BCD Object GUID: {{9a1f6d38-7e10-11ef-b2d7-00e04c681af3}}\n\
+                         └── Embedded MAC: {MAC}\n\
+                         \n\
+                         BCD Object GUID: {{ab207e49-7e10-11ef-b2d7-00e04c681af3}}\n\
+                         └── Embedded MAC: {last_mac}\n"
+                    )),
+                ),
+                (
+                    "TPM MODULES",
+                    shape(format!(
+                        "Sha256 Hash: {EK}\nEK Copy Sha256 (NVRAM): {copy}\n└── Matches Current EK: Yes\n"
+                    )),
+                ),
+            ])
+        };
+        let build = |blocks: bool| {
+            let before = side(EK, MAC, "DESKTOP-7Q3M2KD", blocks);
+            let after = side(
+                &EK.to_ascii_lowercase().replace("9c41", "1d22"),
+                "00:E0:4C:68:1A:F4",
+                "DESKTOP-4HN8TQ1",
+                blocks,
+            );
+            let result = compare(&before, &after, Path::new("a"), Path::new("b"));
+            Table::new(&result, &before, &after)
+        };
+        let summary = |table: &Table| {
+            let rows: Vec<_> = table
+                .devices
+                .iter()
+                .flat_map(|d| &d.fields)
+                .map(|f| (f.label.clone(), f.kind, f.identifier, f.weak, f.not_unique))
+                .collect();
+            let sections: Vec<_> = table
+                .sections
+                .iter()
+                .map(|s| (s.row.counts, s.row.extras))
+                .collect();
+            (rows, sections, table.counts, table.extras)
+        };
+        let table = build(true);
+        assert_eq!(summary(&table), summary(&build(false)));
+        assert!(
+            table.devices[0]
+                .fields
+                .iter()
+                .any(|f| f.label == "Computer Name" && f.weak && f.kind == Kind::Changed)
+        );
+        let system = &table.sections[0].row;
+        let boot = &table.sections[1].row;
+        let tpm = &table.sections[2].row;
+        assert_eq!(system.counts, [1, 0]);
+        assert_eq!(boot.label, "BOOT CONFIGURATION");
+        assert_eq!(boot.counts, [5, 0]);
+        assert_eq!(tpm.counts, [1, 0]);
+        assert_eq!(table.counts, [7, 0]);
+        let statuses: Vec<_> = table
+            .devices
+            .iter()
+            .flat_map(|d| &d.fields)
+            .filter(|f| f.label == "Embedded MAC" || f.label.contains("Sha256"))
+            .map(|f| f.kind)
+            .collect();
+        assert_eq!(statuses.iter().filter(|k| **k == Kind::Changed).count(), 2);
+        assert_eq!(statuses.len(), 6);
+        assert!(text::verdict(&table).starts_with("Spoof check: 0 of 7 unique IDs changed"));
+    }
+
+    #[test]
+    fn a_volume_serial_inside_the_ntfs_serial_counts_once() {
+        let disk = |ntfs: &str, volume: &str, fat: &str| {
+            live(&[(
+                "DISK DRIVES",
+                format!(
+                    "Device ID\n----------------------------------------\n└── PHYSICALDRIVE0\n    ├── Drive: C\n    │   └── Volume-SN: {volume} | NTFS Serial: {ntfs}\n    ├── Drive: F\n    │   └── Volume-SN: {fat}\n    ├── Model: Acme NVMe 1TB\n    └── Serial: S6P8NX0W418725\n"
+                ),
+            )])
+        };
+        let counts = |after: Export| {
+            let before = disk("5E6F7A8BA1B2C3D4", "A1B2C3D4", "79A34D81");
+            let result = compare(&before, &after, Path::new("a"), Path::new("b"));
+            Table::new(&result, &before, &after).counts
+        };
+        assert_eq!(
+            counts(disk("5E6F7A8BA1B2C3D4", "A1B2C3D4", "79A34D81")),
+            [3, 0]
+        );
+        assert_eq!(
+            counts(disk("0C1D2E3FA1B2C3D4", "A1B2C3D4", "79A34D81")),
+            [2, 1]
+        );
+        assert_eq!(
+            counts(disk("0C1D2E3F9B8A7D6C", "9B8A7D6C", "79A34D82")),
+            [1, 2]
+        );
+    }
+
+    #[test]
+    fn masking_covers_identifier_values_from_text_exports() {
+        let before = crate::report::compare::read_text(
+            "===== SYSTEM INFORMATION =====\nMachine GUID: b27f41e8-902c-4e63-a185-7d36c04982ba\nComputer Name: DESKTOP-7Q3M2KD\nInstall Date: 9/14/2024\n",
+        );
+        let after = live(&[(
+            "SYSTEM INFORMATION",
+            "Machine GUID: 6c1d93a2-4be7-4f05-9d18-e2a37f5c0b64\nComputer Name: DESKTOP-4HN8TQ1\nInstall Date: 9/14/2024\n".to_owned(),
+        )]);
+        assert!(before.ids().is_empty());
+        let ids = before.mask_ids(&after);
+        let result = compare(&before, &after, Path::new("a"), Path::new("b"));
+        let mut table = Table::new(&result, &before, &after);
+        table.mask(&ids);
+        let words = text::export(&table, Path::new("a"), Path::new("b"), &|s| s);
+        for value in ["b27f41e8", "6c1d93a2", "DESKTOP-7Q3M2KD", "DESKTOP-4HN8TQ1"] {
+            assert!(!words.contains(value), "{value}: {words}");
+            assert!(
+                table
+                    .values()
+                    .all(|pair| !pair.iter().any(|v| v.contains(value)))
+            );
+        }
+        assert!(table.values().any(|pair| pair == ["9/14/2024"; 2]));
+    }
 }

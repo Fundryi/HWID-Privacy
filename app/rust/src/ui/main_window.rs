@@ -91,6 +91,7 @@ struct State {
     collected: Cell<usize>,
     /// DPI of the last layout the footer bounds belong to (0 = none yet).
     layout_dpi: Cell<u32>,
+    sidebar_items: Cell<(u32, i32)>,
     settings: RefCell<settings::Settings>,
     mask: Cell<bool>,
     loading: Cell<bool>,
@@ -731,13 +732,46 @@ fn section_icon(title: &str) -> char {
     }
 }
 
-/// C# `GetSidebarWidth` with the owner-approved DPI-scaled clamp (AD-37).
-fn sidebar_width(form: &Form, client_w: i32) -> i32 {
-    (client_w * theme::SIDEBAR_WIDTH_PERCENT / 100).clamp(
-        // WP-0C: keep the full caption readable even when the section list needs a scrollbar.
-        form.scale(theme::SIDEBAR_MIN_WIDTH + 32),
-        form.scale(theme::SIDEBAR_MAX_WIDTH),
+fn button_need(node: &Node, text: Option<&str>, dpi: u32) -> i32 {
+    let Kind::Leaf(Ctl::Button(spec)) = &node.kind else {
+        return 0;
+    };
+    let mut spec = spec.clone();
+    if let Some(text) = text {
+        spec.text = text.to_owned();
+    }
+    let Ok(font) = dpi::Font::new(spec.font, dpi) else {
+        return 0;
+    };
+    super::controls::measure(
+        &Ctl::Button(spec),
+        font.handle(),
+        node.padding,
+        Size::default(),
+        Size::default(),
+        dpi,
     )
+    .w
+}
+
+fn sidebar_items(tree: &Node, dpi: u32) -> i32 {
+    let items = (0..hw::PROVIDERS.len())
+        .map(section_id)
+        .chain([STARTUP_UPDATES, DEEP_INFORMATION])
+        .filter_map(|id| tree.find(id))
+        .map(|node| button_need(node, None, dpi))
+        .max()
+        .unwrap_or(0);
+    let compare = [COMPARE_NOW, COMPARE_EXPORTS]
+        .into_iter()
+        .filter_map(|id| tree.find(id))
+        .flat_map(|node| {
+            ["Compare now", "Compare files", "Comparing...", "Loading..."]
+                .map(|text| button_need(node, Some(text), dpi))
+        })
+        .max()
+        .unwrap_or(0);
+    items.max(2 * compare + dpi::scale(theme::TOOLS_SPLIT_GAP, dpi))
 }
 
 /// The sidebar content height of a tier in device pixels (what the flow layout will measure).
@@ -758,7 +792,6 @@ fn tier_height(tier: &theme::SidebarTier, padding: i32, dpi: u32) -> i32 {
 fn responsive(form: &Form, state: &State, client: Size) {
     let dpi = form.dpi();
     let s = |v: i32| dpi::scale(v, dpi);
-    let sidebar = sidebar_width(form, client.w);
     let bar_w = dpi::metric(SM_CXVSCROLL, dpi);
     // The last layout's bounds are device pixels of that layout's DPI.
     let last_dpi = state.layout_dpi.replace(dpi);
@@ -775,9 +808,14 @@ fn responsive(form: &Form, state: &State, client: Size) {
             pane.padding.l = s(theme::CONTENT_PADDING.l) - s(theme::FIND_RING_ROOM);
             pane.padding.r = s(theme::CONTENT_PADDING.r) - s(theme::FIND_RING_ROOM);
         }
-        if let Some(Kind::Table { cols, .. }) = t.find_mut(MAIN_TABLE).map(|n| &mut n.kind) {
-            cols[0] = Track::Absolute(sidebar);
-        }
+        let items = match state.sidebar_items.get() {
+            (cached, items) if cached == dpi => items,
+            _ => {
+                let items = sidebar_items(t, dpi);
+                state.sidebar_items.set((dpi, items));
+                items
+            }
+        };
         // Footer: one row on every listed work area; a bottom margin separates wrapped rows
         // (the flow layout has no row gap of its own).
         let footer_h = t.find_mut(FOOTER).map_or(0, |footer| {
@@ -825,14 +863,10 @@ fn responsive(form: &Form, state: &State, client: Size) {
                 (&theme::SIDEBAR_TIERS[theme::SIDEBAR_TIERS.len() - 1], true),
                 |tier| (tier, false),
             );
-        // Width: margins, padding, the scroll bar once, and the scaled inset (audit F7).
         let bar = if scroll { bar_w } else { 0 };
-        let item_w = (sidebar
-            - cell_margin_w
-            - side.padding.horizontal()
-            - bar
-            - s(theme::SIDEBAR_ITEM_INSET))
-        .max(s(theme::SIDEBAR_ITEM_MIN_WIDTH));
+        let frame = cell_margin_w + side.padding.horizontal() + s(theme::SIDEBAR_ITEM_INSET);
+        let sidebar = (items + frame).max(s(theme::SIDEBAR_MIN_WIDTH)) + bar;
+        let item_w = sidebar - frame - bar;
         for c in side.children_mut() {
             c.size.w = item_w;
             match c.id {
@@ -851,6 +885,9 @@ fn responsive(form: &Form, state: &State, client: Size) {
             if let Some(row) = t.find_mut(id) {
                 row.size.w = item_w;
             }
+        }
+        if let Some(Kind::Table { cols, .. }) = t.find_mut(MAIN_TABLE).map(|n| &mut n.kind) {
+            cols[0] = Track::Absolute(sidebar);
         }
         let gap = s(theme::TOOLS_SPLIT_GAP);
         let left = (item_w - gap) / 2;
@@ -876,7 +913,6 @@ fn label(id: u16, text: &str, font: theme::FontSpec, fore: theme::Color) -> Node
 }
 
 fn sidebar() -> Node {
-    // C# parity: SectionedViewForm.cs:366-441; widths start at the C# fallback 240 - inset.
     let item_w = theme::SIDEBAR_MIN_WIDTH - theme::SIDEBAR_ITEM_INSET;
     let mut items = vec![
         label(
@@ -1183,11 +1219,12 @@ fn footer() -> Node {
 
 fn tree() -> Vec<Node> {
     // C# parity: SectionedViewForm.cs:111-125, 235-245, 292-299.
-    let start = theme::MAIN_CLIENT_SIZE.w * theme::SIDEBAR_WIDTH_PERCENT / 100;
-    let sidebar_w = start.clamp(theme::SIDEBAR_MIN_WIDTH, theme::SIDEBAR_MAX_WIDTH);
     vec![
         Node::table(
-            vec![Track::Absolute(sidebar_w), Track::Percent(100.0)],
+            vec![
+                Track::Absolute(theme::SIDEBAR_MIN_WIDTH),
+                Track::Percent(100.0),
+            ],
             vec![Track::Percent(100.0), Track::AutoSize],
             vec![sidebar(), content(), footer()],
         )
@@ -1820,7 +1857,7 @@ mod live {
         let suggested = RECT {
             left: 0,
             top: 0,
-            right: 1056,
+            right: 1106,
             bottom: 839,
         };
         // SAFETY: Synchronous message to our own window with a pointer to a live RECT.

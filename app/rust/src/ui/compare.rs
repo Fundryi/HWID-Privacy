@@ -14,6 +14,8 @@ use crate::win;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, TryRecvError};
 use windows::Win32::Foundation::HWND;
 
@@ -31,6 +33,7 @@ const SAFE: u16 = 11;
 const DEVICES: u16 = 12;
 const SAVE: u16 = 13;
 const SHARED_LIST: u16 = 14;
+const OLD_COPIES: u16 = 15;
 const LEGEND: u16 = 20;
 const FILTERS: [u16; 4] = [CHANGED, UNCHANGED, SAFE, DEVICES];
 const TITLE: &str = "Compare Exports";
@@ -38,6 +41,12 @@ const TITLE: &str = "Compare Exports";
 struct Collected {
     ids: Vec<String>,
     table: table::Table,
+    live: Option<Arc<Live>>,
+}
+
+struct Live {
+    before: compare::Export,
+    current: Vec<Section>,
 }
 
 /// Selects exports, keeps the main window usable while parsing, then shows the comparison.
@@ -115,7 +124,11 @@ pub(crate) fn show_with(
     }
     busy(false);
     match result {
-        Some(Ok(Collected { ids, mut table })) => {
+        Some(Ok(Collected {
+            ids,
+            mut table,
+            live,
+        })) => {
             let mask = masked().then(|| {
                 table.mask(&ids);
                 ids
@@ -159,13 +172,13 @@ fn collect(
                     let mut export = compare::from_sections_with(&sections, false, &list);
                     // A live snapshot always contains the original provider values, even X-like IDs.
                     export.masked = false;
-                    export
+                    (export, sections)
                 });
                 let left = compare::read_with(&before, &list)?;
                 let live = current.is_some();
-                let right = match current {
-                    Some(export) => export,
-                    None => compare::read_with(&after, &list)?,
+                let (right, sections) = match current {
+                    Some((export, sections)) => (export, Some(sections)),
+                    None => (compare::read_with(&after, &list)?, None),
                 };
                 if right.is_empty() {
                     return Err(ReadError::Empty(format!(
@@ -188,10 +201,16 @@ fn collect(
                         "{name} is masked (Mask IDs was on when it was exported). {reason}"
                     )));
                 }
-                let ids = left.ids().iter().chain(right.ids()).cloned().collect();
+                let ids = left.mask_ids(&right);
                 let result = compare::compare_with(&left, &right, &before, &after, &list);
                 let table = table::Table::new(&result, &left, &right);
-                Ok(Collected { ids, table })
+                let live = sections.map(|current| {
+                    Arc::new(Live {
+                        before: left,
+                        current,
+                    })
+                });
+                Ok(Collected { ids, table, live })
             })
             .unwrap_or_else(|error| Err(ReadError::Read(error)));
             if tx.send(result).is_ok() {
@@ -228,27 +247,32 @@ fn show_result(
     after: &Path,
     mask: Option<Vec<String>>,
     table: table::Table,
-    live: bool,
+    live: Option<Arc<Live>>,
 ) -> win::Result<()> {
     let table = Rc::new(RefCell::new(table));
-    let (mut spec, nodes) = parts(before, after, table.clone());
-    if live {
+    let (mut spec, nodes) = parts(before, after, table.clone(), live.is_some());
+    if live.is_some() {
         spec.title = "Compare with Current".to_owned();
     }
+    let before_path = before.to_path_buf();
     let (before, after) = (before.to_path_buf(), after.to_path_buf());
-    let export = move |table: &table::Table| {
-        text::export(table, &before, &after, &|text| match &mask {
-            Some(ids) => {
-                report::masked(&Section {
-                    body: text,
-                    ids: ids.clone(),
-                    ..Section::default()
-                })
-                .body
-            }
-            None => text,
-        })
+    let old_copies_mask = mask.clone();
+    let mask = Rc::new(move |text: String| match &mask {
+        Some(ids) => {
+            report::masked(&Section {
+                body: text,
+                ids: ids.clone(),
+                ..Section::default()
+            })
+            .body
+        }
+        None => text,
+    });
+    let export = {
+        let mask = mask.clone();
+        move |table: &table::Table| text::export(table, &before, &after, &|text| (*mask)(text))
     };
+    let cancel = Arc::new(AtomicBool::new(false));
     let last_dpi = Cell::new(0);
     window::run_modal(owner, spec, nodes, move |form, event| {
         match &event {
@@ -256,12 +280,84 @@ fn show_result(
                 form.relayout();
                 place_shared_list(form, form.client_size(), &last_dpi);
                 form.relayout();
+                if live.is_some() {
+                    form.set_enabled(OLD_COPIES, table.borrow().has_lost_ids());
+                }
             }
             Event::Resize { client, .. } => place_shared_list(form, *client, &last_dpi),
+            Event::Click(OLD_COPIES) => {
+                if let Some(live) = &live {
+                    search_old_copies(form, live.clone(), before_path.clone(), cancel.clone());
+                }
+                return true;
+            }
+            Event::Worker(_) => {
+                match old_copies_result(form, &event) {
+                    Some(Ok(found)) => {
+                        let text = match &old_copies_mask {
+                            Some(ids) => found.to_masked_text(ids),
+                            None => found.to_text(),
+                        };
+                        if let Err(error) =
+                            super::raw_view::show_text(form.hwnd(), "Old Copies", text)
+                        {
+                            window::show_error(form.hwnd(), &error.to_string(), "Old Copies Error");
+                        }
+                    }
+                    Some(Err(error)) => window::show_error(form.hwnd(), &error, "Old Copies Error"),
+                    None => {}
+                }
+                return true;
+            }
+            Event::Destroyed => cancel.store(true, Ordering::Relaxed),
             _ => {}
         }
         handle(form, event, &export, &table)
     })
+}
+
+fn search_old_copies(form: &Form, live: Arc<Live>, before: PathBuf, cancel: Arc<AtomicBool>) {
+    let Some(poster) = form.poster() else {
+        return;
+    };
+    form.set_text(OLD_COPIES, "Searching...");
+    form.set_enabled(OLD_COPIES, false);
+    form.relayout();
+    let spawned = std::thread::Builder::new()
+        .name("old copies".to_owned())
+        .spawn(move || {
+            let result = win::catch_panic(|| {
+                report::old_copies::find(&live.before, &before, &live.current, &cancel, &|_| {})
+            })
+            .unwrap_or_else(Err);
+            poster.post(OldCopiesResult(result));
+        });
+    if let Err(error) = spawned {
+        form.set_text(OLD_COPIES, "Old copies");
+        form.set_enabled(OLD_COPIES, true);
+        form.relayout();
+        window::show_error(
+            form.hwnd(),
+            &win::Error::msg("thread::spawn", error.to_string()).to_string(),
+            "Old Copies Error",
+        );
+    }
+}
+
+struct OldCopiesResult(Result<report::old_copies::OldCopies, String>);
+
+fn old_copies_result(
+    form: &Form,
+    event: &Event,
+) -> Option<Result<report::old_copies::OldCopies, String>> {
+    let Event::Worker(value) = event else {
+        return None;
+    };
+    let OldCopiesResult(result) = value.downcast_ref::<OldCopiesResult>()?;
+    form.set_text(OLD_COPIES, "Old copies");
+    form.set_enabled(OLD_COPIES, true);
+    form.relayout();
+    Some(result.clone())
 }
 
 fn handle(
@@ -320,7 +416,7 @@ fn place_shared_list(form: &Form, client: Size, last_dpi: &Cell<u32>) {
             + form.scale(theme::COMPARE_LEGEND_GAP);
     form.with_tree(|t| {
         let mut x = 0;
-        for id in (0..4).map(|i| LEGEND + i) {
+        for id in (0..5).map(|i| LEGEND + i) {
             let Some(item) = t.find(id) else {
                 return;
             };
@@ -366,7 +462,12 @@ fn save(owner: HWND, text: &str) -> win::Result<()> {
     Ok(())
 }
 
-fn parts(before: &Path, after: &Path, table: Rc<RefCell<table::Table>>) -> (FormSpec, Vec<Node>) {
+fn parts(
+    before: &Path,
+    after: &Path,
+    table: Rc<RefCell<table::Table>>,
+    live: bool,
+) -> (FormSpec, Vec<Node>) {
     let mut spec = FormSpec::new(
         TITLE,
         WindowSize::Outer {
@@ -426,10 +527,12 @@ fn parts(before: &Path, after: &Path, table: Rc<RefCell<table::Table>>) -> (Form
     .margin(theme::NO_PAD)
     .cell(0, 0);
     let actions = [
+        (OLD_COPIES, "Old copies", theme::glyph::SEARCH),
         (COPY, "Copy", theme::glyph::COPY),
         (SAVE, "Save as .txt", theme::glyph::SAVE),
     ]
     .into_iter()
+    .filter(|(id, _, _)| live || *id != OLD_COPIES)
     .map(|(id, text, icon)| {
         let mut button = ButtonSpec::outline(text).icon(icon);
         button.single_line = true;
@@ -553,6 +656,7 @@ fn parts(before: &Path, after: &Path, table: Rc<RefCell<table::Table>>) -> (Form
     let mut legend: Vec<Node> = [
         ("changed ID: spoof worked", theme::SUCCESS, false),
         ("unchanged unique ID: still the same", theme::DANGER, false),
+        ("weak: easy to match, low risk alone", theme::WARNING, false),
         (
             "safe: not unique, fine if it stays",
             theme::COMPARE_SAFE,
