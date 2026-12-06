@@ -282,16 +282,40 @@ Accepted OEM labels (case-insensitive, trimmed): `serial`, `serial number`, `ser
 [Provider](src/hw/boot.rs), [boot environment and UEFI variables](src/win/uefi.rs), [v1 GUID decode](src/hw/uuid.rs), [registry](src/win/registry.rs), [partition layout](src/win/storage.rs).
 
 ```text
-Boot GUID: {1aa25000-7280-11ef-b2d7-00e04c681af3} | Type: Windows Boot Loader | Description: Windows 11 | Embedded MAC: 00:E0:4C:68:1A:F3 | On This PC: No | Created: 2024-09-14
-BCD Object GUID: {c41b7a52-6e04-11f0-9d3a-806e6f6e6963} | Type: Firmware Application | Description: Windows Boot Manager | Node: no network card | Created: 2025-07-31
-BCD Object GUID: {d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62} | Type: Windows Boot Loader | Description: Windows Recovery Environment
-BCD Object GUID: {4b9e2f71-8c30-4a5d-b617-e3a90d2c5f48} | Type: Device options | Description: Windows Recovery
+Boot GUID: {1aa25000-7280-11ef-b2d7-00e04c681af3}
+├── Type: Windows Boot Loader
+├── Description: Windows 11
+├── Embedded MAC: 00:E0:4C:68:1A:F3
+├── On This PC: No
+└── Created: 2024-09-14
+
+BCD Object GUID: {c41b7a52-6e04-11f0-9d3a-806e6f6e6963}
+├── Type: Firmware Application
+├── Description: Windows Boot Manager
+├── Node: no network card
+└── Created: 2025-07-31
+
+BCD Object GUID: {d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62}
+├── Type: Windows Boot Loader
+└── Description: Windows Recovery Environment
+
+BCD Object GUID: {4b9e2f71-8c30-4a5d-b617-e3a90d2c5f48}
+├── Type: Device options
+└── Description: Windows Recovery
+
 WinRE BCD: {d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62} | In BCD: Yes
+
 BootCurrent: Boot0003
 BootOrder: Boot0003, Boot0001
-Boot0003: Windows Boot Manager | ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35} | Disk: Disk 0, partition 1
-Boot0001: UEFI OS | ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35} | Disk: Disk 0, partition 1
+Boot0003: Windows Boot Manager
+├── ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35}
+└── Disk: Disk 0, partition 1
+Boot0001: UEFI OS
+├── ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35}
+└── Disk: Disk 0, partition 1
 ```
+
+**Line shape.** Every line fits 96 characters. A combined `Label: value | Label: value` line that would be longer becomes a block: the first field as the parent line, then one child per remaining field (`├── `, the last `└── `) at column 0, same labels, values, order and marked ids. Shorter combined lines stay on one line. One blank line separates the groups: Boot GUID, each BCD object, WinRE, firmware entries.
 
 | Label | Meaning | ID | Appears when |
 |---|---|---|---|
@@ -487,7 +511,8 @@ TPM Characteristics (SMBIOS): Configurable via OEM proprietary mechanism
 TPM Description (SMBIOS): Firmware TPM
 TPM Spec Version (TBS): 2.0
 Windows AIK Hash: 5B07E2C94A18D63F0E7A21C8B954D6F31A0C87E2D45B9F16C3E8A70B2D61F49C
-EK Copy Sha256 (NVRAM): 73A19D6C8F204BE592D37A06C4185F9B2E641C7A908D53F68B12E074A9C635D2 | Matches Current EK: Yes
+EK Copy Sha256 (NVRAM): 73A19D6C8F204BE592D37A06C4185F9B2E641C7A908D53F68B12E074A9C635D2
+└── Matches Current EK: Yes
 Random Seed Sha256 (NVRAM): Not present
 ```
 
@@ -508,7 +533,7 @@ Random Seed Sha256 (NVRAM): Not present
 | TPM Spec Version (TBS) | TPM 1.2/2.0 from `Tbsi_GetDeviceInfo` | No | Always appended: version, `Not found`, or `Unavailable ({E})`. |
 | TPM Version Cross-check | Plain observation about SMBIOS/TBS disagreement | No | Within each rendered record when specification versions differ (`SMBIOS {major}.{minor} differs from TBS {major}.{minor}`) or TBS finds no TPM (`SMBIOS reports a TPM; TBS did not find one`). Never changes status or records a mismatch as an error. |
 | Windows AIK Hash | `HKLM\SYSTEM\CurrentControlSet\Services\TPM\WMI` `WindowsAIKHash`, uppercase hex for REG_BINARY, text as stored otherwise | Yes (masking; neutral in compare) | Always appended after the firmware lines; `Unavailable ({reason})` when absent or unreadable. |
-| EK Copy Sha256 (NVRAM) | SHA-256 of the UEFI variable `OfflineUniqueIDEKPub` (vendor `{EAEC226F-C9A3-477A-A826-DDC716CDC0E3}`), uppercase hex. The variable is the raw EK RSA modulus (256/384/512 bytes); it is hashed as PKCS#1 DER with exponent 65537, the same basis as `Sha256 Hash`. Other lengths hash the raw bytes | Yes | Always appended; ` \| Matches Current EK: Yes/No` (case-insensitive compare with `Sha256 Hash`) only when the section shows an EK hash; `Not present` when the variable is absent; `Unavailable ({reason})` on access or firmware failure. |
+| EK Copy Sha256 (NVRAM) | SHA-256 of the UEFI variable `OfflineUniqueIDEKPub` (vendor `{EAEC226F-C9A3-477A-A826-DDC716CDC0E3}`), uppercase hex. The variable is the raw EK RSA modulus (256/384/512 bytes); it is hashed as PKCS#1 DER with exponent 65537, the same basis as `Sha256 Hash`. Other lengths hash the raw bytes | Yes | Always appended; a `└── Matches Current EK: Yes/No` child line (the combined line exceeds 96 characters) (case-insensitive compare with `Sha256 Hash`) only when the section shows an EK hash; `Not present` when the variable is absent; `Unavailable ({reason})` on access or firmware failure. |
 | Random Seed Sha256 (NVRAM) | SHA-256 of the raw `OfflineUniqueIDRandomSeed` variable, uppercase hex | Yes | Always appended; `Not present` / `Unavailable ({reason})` as above. `UnlockIDCopy` is never read. |
 
 **Sources/order.** Status: first `Win32_Tpm` in `root\cimv2\Security\MicrosoftTpm` → PowerShell `Get-Tpm`. `IsEnabled`/`IsActivated` methods are read; only enabled controls the visible status. Missing/unsupported Boolean output can use the corresponding initial-state property; a returned nonzero TPM method code remains unknown. EK, only when enabled: Microsoft Platform Crypto Provider (`NCryptOpenStorageProvider`, `PCP_EKPUB`, `PCP_EKNVCERT`, `PCP_EKCERT`) plus crypt32 → full `Get-TpmEndorsementKeyInfo -Hash 'Sha256' | Format-List` fallback. Native path accepts RSA public blobs, hashes PKCS#1 DER, requires exactly one manufacturer certificate and at most one identical additional certificate, and rejects long/multiline issuer formatting. This preserves legacy encodings and ambiguous certificate behavior rather than inventing a different native result.

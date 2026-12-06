@@ -65,7 +65,9 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         }
     };
     let objects = bcd_objects(out, boot.as_deref(), adapters);
+    out.blank();
     append_winre(out, objects.as_deref());
+    out.blank();
     append_firmware(out);
     Ok(())
 }
@@ -86,7 +88,40 @@ fn write(out: &mut Out, items: &[(&str, String, bool)]) {
         .iter()
         .map(|(label, value, id)| (*label, value.as_str(), *id))
         .collect();
-    out.combined(&refs);
+    write_fitting(out, &refs);
+}
+
+pub const LINE_WIDTH: usize = 96;
+
+/// Writes one combined line when it fits, otherwise the first field with tree children.
+pub fn write_fitting(out: &mut Out, items: &[(&str, &str, bool)]) {
+    let width = items
+        .iter()
+        .map(|(label, value, _)| label.chars().count() + value.chars().count() + 2)
+        .sum::<usize>()
+        + items.len().saturating_sub(1) * 3;
+    let Some(((label, value, id), children)) = items.split_first() else {
+        return;
+    };
+    if width <= LINE_WIDTH || children.is_empty() {
+        out.combined(items);
+        return;
+    }
+    out.text(&format!("{label}: {value}"));
+    if *id {
+        out.id_value(value);
+    }
+    for (index, (label, value, id)) in children.iter().enumerate() {
+        let branch = if index + 1 == children.len() {
+            "\u{2514}\u{2500}\u{2500}"
+        } else {
+            "\u{251C}\u{2500}\u{2500}"
+        };
+        out.text(&format!("{branch} {label}: {value}"));
+        if *id {
+            out.id_value(value);
+        }
+    }
 }
 
 fn v1_items<'a>(
@@ -196,7 +231,7 @@ fn bcd_objects<'a>(
         Ok(keys) => keys,
         Err(error) => {
             out.fallback_failed("BCD objects", &error);
-            out.info("BCD Object GUID", &unavailable(&error));
+            out.blank().info("BCD Object GUID", &unavailable(&error));
             return None;
         }
     };
@@ -211,11 +246,13 @@ fn bcd_objects<'a>(
         let mut items = vec![("BCD Object GUID", key.clone(), true)];
         items.extend(object_items(key));
         items.extend(v1_items(key, adapters));
+        out.blank();
         write(out, &items);
         listed += 1;
     }
     if listed == 0 {
-        out.info("BCD Object GUID", "Unavailable (not present)");
+        out.blank()
+            .info("BCD Object GUID", "Unavailable (not present)");
     }
     Some(keys)
 }
@@ -389,6 +426,45 @@ fn partition_locations() -> Result<HashMap<String, String>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_combined_lines_become_tree_blocks_with_the_same_ids() {
+        let mut out = Out::new();
+        write_fitting(
+            &mut out,
+            &[
+                ("WinRE BCD", "{d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62}", true),
+                ("In BCD", "Yes", false),
+            ],
+        );
+        write_fitting(
+            &mut out,
+            &[
+                ("Boot0001", "Windows Boot Manager", false),
+                (
+                    "ESP Partition",
+                    "{5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35}",
+                    true,
+                ),
+                ("Disk", "Disk 0, partition 1", false),
+            ],
+        );
+        let section = out.finish();
+        assert_eq!(
+            section.body,
+            "WinRE BCD: {d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62} | In BCD: Yes\r\n\
+             Boot0001: Windows Boot Manager\r\n\
+             \u{251C}\u{2500}\u{2500} ESP Partition: {5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35}\r\n\
+             \u{2514}\u{2500}\u{2500} Disk: Disk 0, partition 1\r\n"
+        );
+        assert_eq!(
+            section.ids,
+            [
+                "{d81e6a37-2b5c-4e91-a0f4-7c3b9e5d1a62}",
+                "{5c9e1b74-3a28-4d6f-9b10-8e7c2a4f6d35}"
+            ]
+        );
+    }
 
     #[test]
     fn reagent_winre_id_and_text_encodings() {

@@ -473,10 +473,13 @@ fn append_install_ids(current_ek_hash: Option<&str>, out: &mut Out) {
                         } else {
                             "No"
                         };
-                        out.combined(&[
-                            (label, &digest, true),
-                            ("Matches Current EK", matches, false),
-                        ]);
+                        boot::write_fitting(
+                            out,
+                            &[
+                                (label, &digest, true),
+                                ("Matches Current EK", matches, false),
+                            ],
+                        );
                     }
                     None => {
                         out.id(label, &digest);
