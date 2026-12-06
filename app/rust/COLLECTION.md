@@ -362,7 +362,7 @@ Anti-cheat: No supported anti-cheat detected (snapshot only)
 
 **Sources/order.** Key: `GetSystemFirmwareTable(ACPI, MSDM)` with length/type/checksum validation → `root\cimv2:SoftwareLicensingService.OA3xOriginalProductKey`. Product ID: HKLM `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProductId` → `Win32_OperatingSystem.SerialNumber`. Machine GUID: HKLM `SOFTWARE\Microsoft\Cryptography\MachineGuid`. Hardware Profile GUID: HKLM `SYSTEM\CurrentControlSet\Control\IDConfigDB\Hardware Profiles\0001\HwProfileGuid`. Install Date: CurrentVersion `InstallDate`, DWORD → QWORD → signed integer string. Registry reads use the 64-bit HKLM view. Firmware/registry first avoids slow WMI without confusing hardware and OS identities. The install identifiers (Computer Name through DHCPv6 DUID) follow Install Date and precede the anti-cheat lines; each is independent, so one failure leaves the others intact. `LookupAccountSidW` runs only for `S-1-5-21-` profiles that do not match the machine SID, all on one detached worker with a 2 s total budget. Lookups not finished by then (for example a domain-joined PC with no reachable domain controller) show `Matches Machine SID: No` and add a `LookupAccountSidW` diagnostic (code 1460); the late worker cannot change the report.
 
-**Anti-cheat guidance (WP-0B).** All 15 hardware sections retain their order and existing fields; no new section, setting or collection refusal is added. The coordinator caches one `win::anticheat::detect()` result per collection in `Ctx`; direct SYSTEM INFORMATION collection initializes the same cache on demand. Refresh/Old View start a fresh collection. Existing section view, Copy, Old View and TXT export receive the appended text through the ordinary report path. Guidance and recognized names are context, never `Section.ids`, and the existing system `Source` string is preserved.
+**Anti-cheat guidance (WP-0B).** All hardware sections retain their order and existing fields; no new section, setting or collection refusal is added. The coordinator caches one `win::anticheat::detect()` result per collection in `Ctx`; direct SYSTEM INFORMATION collection initializes the same cache on demand. Refresh/Old View start a fresh collection. Existing section view, Copy, Old View and TXT export receive the appended text through the ordinary report path. Guidance and recognized names are context, never `Section.ids`, and the existing system `Source` string is preserved.
 
 Detected snapshots append the section-4 summary and warning, followed by each AC's category and all recognized evidence. Example with fabricated matched records:
 
@@ -387,7 +387,7 @@ The snapshot uses read-only SCM service state, loaded-driver basenames and a Too
 
 **Admin/timing/limits.** Admin app; registry ACLs still apply. Historically tens of ms with licensing fallback; current timing unverified. No installed-key decoder or actual license-state query. `OEM Key in Firmware` reuses the existing MSDM/OA3 lookup, adding no activation query or latency. Missing MSDM is normal on many PCs; WMI can supply multiple rows/keys. Empty GUIDs are omitted, not replaced. Per-item errors preserve other lines.
 
-**AD:** 01–03, 46. **Not built:** specifically documented UEFI variables — boot/security or vendor context, no universal HWID; privilege, firmware availability and semantics research cost. No arbitrary variable scraping.
+**AD:** 01–03, 46. **Not built:** UEFI variables beyond the boot entries BOOT CONFIGURATION reads and the TPM copies TPM MODULES reads. No arbitrary variable scraping.
 
 ## RAM MODULES
 
