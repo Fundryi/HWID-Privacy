@@ -7,10 +7,10 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 pub(crate) mod shared;
-pub(crate) mod weak;
+pub mod weak;
 
 /// Comparison retains its wider not-unique rule, independent of display and masking.
-pub(crate) fn generic_value(value: &str) -> bool {
+pub fn generic_value(value: &str) -> bool {
     if super::placeholder_value(value) {
         return true;
     }
@@ -842,7 +842,7 @@ pub struct FieldChange {
 
 impl FieldChange {
     /// Placeholders cannot identify a PC, including rows of unmatched devices.
-    pub(crate) fn not_unique(&self) -> bool {
+    pub fn not_unique(&self) -> bool {
         (self.identifier || identifier_label(&self.label))
             && (self.before.is_some() || self.after.is_some())
             && self
@@ -860,7 +860,7 @@ fn usable(value: &str) -> bool {
     !generic_value(value)
 }
 
-pub(crate) fn identifier_label(label: &str) -> bool {
+pub fn identifier_label(label: &str) -> bool {
     let label = label.trim().to_ascii_lowercase();
     identity_weight(&label) >= 80
         || matches!(

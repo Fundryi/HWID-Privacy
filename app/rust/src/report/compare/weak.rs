@@ -13,7 +13,7 @@ const WEAK: &[(&str, &str, &str)] = &[
     ),
 ];
 
-pub(crate) fn reason(section: &str, label: &str) -> Option<&'static str> {
+pub fn reason(section: &str, label: &str) -> Option<&'static str> {
     WEAK.iter()
         .find(|(title, weak, _)| eq_ignore_case(title, section) && *weak == label)
         .map(|(_, _, reason)| *reason)
