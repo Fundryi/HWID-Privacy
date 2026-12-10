@@ -786,8 +786,10 @@ pub const MSGBOX_HEIGHT_SLACK: i32 = 4;
 /// Tallest wrapped text body (logical px). Longer text goes into a scrolling well of this
 /// height, so the box fits every work area of `DESIGN.md` 11 (client 106 + body at 96 DPI).
 pub const MSGBOX_BODY_MAX_HEIGHT: i32 = 360;
+pub const MSGBOX_TEXT_TOP: i32 = 4;
+pub const MSGBOX_WELL_MIN_HEIGHT: i32 = 80;
 /// Gap between the text and the button row.
-pub const MSGBOX_BUTTON_ROW_MARGIN: Pad = pad(0, 20, 0, 0);
+pub const MSGBOX_BUTTON_ROW_MARGIN: Pad = pad(0, 20, -MSGBOX_BUTTON_MARGIN.r, 0);
 /// Button minimum width.
 pub const MSGBOX_BUTTON_MIN_WIDTH: i32 = 88;
 /// Button height.
