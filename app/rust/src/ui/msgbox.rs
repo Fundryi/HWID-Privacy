@@ -4,12 +4,12 @@
 //! wrapped text, and the buttons of the C# set. It keeps the native rules: Enter presses the
 //! default button, Esc presses OK (a Yes/No box has no Esc and a grayed X), Ctrl+C copies the
 //! text, the box is modal to its owner. Tests find it by `window::MESSAGE_BOX_CLASS` and its
-//! title, read the text from the control `TEXT_ID`, and press a button by posting
+//! title, read the text from the hidden copy control, and press a button by posting
 //! `WM_COMMAND(IDOK | IDYES | IDNO, 0)`. If the kit form cannot be created, the native
 //! `MessageBoxW` shows instead, so a message is never lost.
 
 use super::controls::{Align, ButtonSpec, Ctl, EditSpec, LabelSpec};
-use super::layout::{Anchor, FlowDir, Node, Size, Track};
+use super::layout::{Anchor, FlowDir, Node, Pad, Size, Track};
 use super::theme::{self, glyph};
 use super::window::{self, Event, FormSpec, FormStyle, StartPosition, WindowSize};
 use super::{controls, dpi};
@@ -18,20 +18,22 @@ use std::cell::Cell;
 use std::rc::Rc;
 use windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, LPARAM, WPARAM},
         UI::{
+            Controls::EM_SETMARGINS,
             Input::KeyboardAndMouse::GetActiveWindow,
             WindowsAndMessaging::{
-                EnableMenuItem, GetSystemMenu, IDNO, IDOK, IDYES, MB_ICONERROR, MB_ICONINFORMATION,
-                MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MF_BYCOMMAND,
-                MF_GRAYED, MessageBoxW, SC_CLOSE,
+                EC_RIGHTMARGIN, EnableMenuItem, GetSystemMenu, IDNO, IDOK, IDYES, MB_ICONERROR,
+                MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO,
+                MESSAGEBOX_STYLE, MF_BYCOMMAND, MF_GRAYED, MessageBoxW, SC_CLOSE, SM_CXVSCROLL,
+                SendMessageW,
             },
         },
     },
     core::PCWSTR,
 };
 
-/// Control id of the message text (a label or scrolling well; tests read its window text).
+/// Control id of the message text (a label or scrolling well).
 pub const TEXT_ID: u16 = 0x0100;
 /// Control id of the status glyph.
 const ICON_ID: u16 = 0x0101;
@@ -118,37 +120,86 @@ fn buttons_of(buttons: Buttons) -> Vec<(u16, &'static str, bool)> {
     }
 }
 
+struct Measured {
+    client: Size,
+    display: String,
+    well: Option<Size>,
+    text_top: i32,
+}
+
+fn break_paths(text: &str, fits: impl Fn(&str) -> bool) -> String {
+    text.split('\n')
+        .map(|line| {
+            if !line.contains(['\\', '/']) || fits(line) {
+                return line.to_owned();
+            }
+            let mut out = String::new();
+            let mut current = String::new();
+            for part in line.split_inclusive([' ', '\\', '/']) {
+                let candidate = format!("{current}{part}");
+                if current.is_empty() || fits(&candidate) {
+                    current = candidate;
+                } else {
+                    out.push_str(&current);
+                    out.push_str("\r\n");
+                    current = part.to_owned();
+                }
+            }
+            out.push_str(&current);
+            out
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn well_width(dpi: u32) -> i32 {
+    let inner = dpi::scale(theme::EDIT_INNER_MARGIN, dpi);
+    let device = dpi::scale(theme::MSGBOX_TEXT_MAX_WIDTH, dpi)
+        + inner
+        + dpi::metric(SM_CXVSCROLL, dpi)
+        + 2 * (inner + theme::STROKE);
+    (device * dpi::BASE_DPI as i32 + dpi as i32 - 1) / dpi as i32
+}
+
 /// The logical client size: the wrapped text (at most `MSGBOX_TEXT_MAX_WIDTH` wide) next to
 /// the icon, the button row below, the padding around. Measured at `dpi` (the monitor the box
-/// opens on) so the wrap the layout produces there is the one that was measured. The flag is
-/// true when the text is taller than `MSGBOX_BODY_MAX_HEIGHT`: the body is then a scrolling
-/// well of that height at the full text width (DESIGN.md 15).
-fn client_size(
-    text: &str,
-    has_icon: bool,
-    button_count: i32,
-    dpi: u32,
-) -> win::Result<(Size, bool)> {
+/// opens on) so the wrap the layout produces there is the one that was measured.
+fn client_size(text: &str, has_icon: bool, button_count: i32, dpi: u32) -> win::Result<Measured> {
     let font = dpi::Font::new(theme::MSGBOX_FONT, dpi)?;
-    let label = Ctl::Label(LabelSpec::new(text, theme::MSGBOX_FONT, theme::TEXT));
-    let measured = controls::measure(
-        &label,
-        font.handle(),
-        theme::NO_PAD,
-        Size::default(),
-        Size {
-            w: dpi::scale(theme::MSGBOX_TEXT_MAX_WIDTH, dpi),
-            h: 0,
-        },
-        dpi,
-    );
-    let mut text_w = dpi::unscale(measured.w, dpi).min(theme::MSGBOX_TEXT_MAX_WIDTH);
-    let mut text_h = dpi::unscale(measured.h, dpi);
-    let well = text_h > theme::MSGBOX_BODY_MAX_HEIGHT;
-    if well {
-        text_w = theme::MSGBOX_TEXT_MAX_WIDTH;
-        text_h = theme::MSGBOX_BODY_MAX_HEIGHT;
-    }
+    let max_w = dpi::scale(theme::MSGBOX_TEXT_MAX_WIDTH, dpi);
+    let measure = |text: &str, w: i32| {
+        controls::measure(
+            &Ctl::Label(LabelSpec::new(text, theme::MSGBOX_FONT, theme::TEXT)),
+            font.handle(),
+            theme::NO_PAD,
+            Size::default(),
+            Size { w, h: 0 },
+            dpi,
+        )
+    };
+    let unbounded = i32::from(i16::MAX);
+    let measured = measure(text, max_w);
+    let text_w = dpi::unscale(measured.w, dpi).min(theme::MSGBOX_TEXT_MAX_WIDTH);
+    let text_h = dpi::unscale(measured.h, dpi);
+    let well = (text_h > theme::MSGBOX_BODY_MAX_HEIGHT).then(|| Size {
+        w: well_width(dpi),
+        h: theme::MSGBOX_BODY_MAX_HEIGHT,
+    });
+    let broken = break_paths(text, |line| measure(line, unbounded).w <= max_w);
+    let display = if well.is_some() || {
+        let shown = measure(&broken, max_w);
+        shown.w <= measured.w && shown.h <= measured.h
+    } {
+        broken
+    } else {
+        text.to_owned()
+    };
+    let single_line = !text.contains('\n') && measure(text, unbounded).w <= max_w;
+    let text_top = if has_icon && single_line && well.is_none() {
+        theme::MSGBOX_TEXT_TOP
+    } else {
+        0
+    };
     let icon_w = if has_icon {
         theme::MSGBOX_ICON_PX + theme::MSGBOX_ICON_MARGIN.horizontal()
     } else {
@@ -157,18 +208,29 @@ fn client_size(
     let pad = theme::MSGBOX_PADDING;
     let buttons_w =
         button_count * (theme::MSGBOX_BUTTON_MIN_WIDTH + theme::MSGBOX_BUTTON_MARGIN.horizontal());
+    let icon_h = if has_icon { theme::MSGBOX_ICON_PX } else { 0 };
     // Slack of a few pixels: the unscaled size must not round below the measured wrap.
-    let w = (pad.horizontal() + icon_w + text_w + theme::MSGBOX_WIDTH_SLACK)
+    let (body_w, body_h) = match well {
+        Some(well) => (well.w, well.h.max(icon_h)),
+        None => (
+            text_w + theme::MSGBOX_WIDTH_SLACK,
+            (text_top + text_h).max(icon_h) + theme::MSGBOX_HEIGHT_SLACK,
+        ),
+    };
+    let w = (pad.horizontal() + icon_w + body_w)
         .max(theme::MSGBOX_MIN_WIDTH)
         .max(pad.horizontal() + buttons_w);
-    let body_h =
-        text_h.max(if has_icon { theme::MSGBOX_ICON_PX } else { 0 }) + theme::MSGBOX_HEIGHT_SLACK;
     let h = pad.vertical()
         + body_h
         + theme::MSGBOX_BUTTON_ROW_MARGIN.t
         + theme::MSGBOX_BUTTON_HEIGHT
         + theme::MSGBOX_BUTTON_MARGIN.vertical();
-    Ok((Size { w, h }, well))
+    Ok(Measured {
+        client: Size { w, h },
+        display,
+        well,
+        text_top,
+    })
 }
 
 /// The DPI the box will open at: the owner's, or the cursor monitor's without an owner
@@ -186,7 +248,23 @@ fn crlf(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\n', "\r\n")
 }
 
-fn tree(text: &str, icon: Icon, buttons: Buttons, well: bool) -> Vec<Node> {
+fn set_well_gap(form: &window::Form, dpi: u32) {
+    if let Some(edit) = form.control(TEXT_ID) {
+        let gap = dpi::scale(theme::EDIT_INNER_MARGIN, dpi) as usize;
+        // SAFETY: Value-only message to our own live edit control.
+        unsafe {
+            SendMessageW(
+                edit,
+                EM_SETMARGINS,
+                Some(WPARAM(EC_RIGHTMARGIN as usize)),
+                Some(LPARAM((gap << 16) as isize)),
+            );
+        }
+        controls::edit_update_bars(edit);
+    }
+}
+
+fn tree(text: &str, icon: Icon, buttons: Buttons, well: Option<Size>, text_top: i32) -> Vec<Node> {
     let mut body = Vec::new();
     if let Some((g, color)) = icon_of(icon) {
         // The symbol glyph sits on the ring glyph (the Fluent status set is layered).
@@ -209,7 +287,7 @@ fn tree(text: &str, icon: Icon, buttons: Buttons, well: bool) -> Vec<Node> {
             .cell(0, 0),
         );
     }
-    let body_node = if well {
+    let body_node = if let Some(size) = well {
         // A read-only text well (DESIGN.md 15): `CARD` fill, `BORDER` outline, the 10 px
         // inner margins of every well, word-wrapped, so a vertical bar is the only one. The
         // text is set at `Created` (CR LF) and the well starts at the top. The default
@@ -221,22 +299,31 @@ fn tree(text: &str, icon: Icon, buttons: Buttons, well: bool) -> Vec<Node> {
             Ctl::Edit(EditSpec::new(theme::MSGBOX_FONT, theme::TEXT, theme::CARD).word_wrap()),
         )
         .size(Size {
-            w: theme::MSGBOX_TEXT_MAX_WIDTH,
-            h: theme::MSGBOX_BODY_MAX_HEIGHT,
+            w: size.w,
+            h: theme::MSGBOX_WELL_MIN_HEIGHT,
         })
+        .anchor(Anchor(
+            Anchor::TOP.0 | Anchor::BOTTOM.0 | Anchor::LEFT.0 | Anchor::RIGHT.0,
+        ))
+        .margin(theme::NO_PAD)
     } else {
         Node::leaf(
             TEXT_ID,
             Ctl::Label(LabelSpec::new(text, theme::MSGBOX_FONT, theme::TEXT)),
         )
         .auto_size()
+        .anchor(Anchor(Anchor::TOP.0 | Anchor::LEFT.0 | Anchor::RIGHT.0))
+        .margin(Pad {
+            t: text_top,
+            ..theme::NO_PAD
+        })
     };
-    body.push(
-        body_node
-            .anchor(Anchor(Anchor::TOP.0 | Anchor::LEFT.0 | Anchor::RIGHT.0))
-            .margin(theme::NO_PAD)
-            .cell(1, 0),
-    );
+    body.push(body_node.cell(1, 0));
+    let body_row = if well.is_some() {
+        Track::Percent(100.0)
+    } else {
+        Track::AutoSize
+    };
     let button_nodes = buttons_of(buttons)
         .into_iter()
         .rev()
@@ -269,7 +356,7 @@ fn tree(text: &str, icon: Icon, buttons: Buttons, well: bool) -> Vec<Node> {
             vec![
                 Node::table(
                     vec![Track::AutoSize, Track::Percent(100.0)],
-                    vec![Track::AutoSize],
+                    vec![body_row],
                     body,
                 )
                 .fill()
@@ -298,8 +385,9 @@ fn themed(
 ) -> win::Result<Answer> {
     let has_icon = icon_of(icon).is_some();
     let count = buttons_of(buttons).len() as i32;
-    let (size, well) = client_size(text, has_icon, count, target_dpi(owner))?;
-    let mut spec = FormSpec::new(title, WindowSize::Client(size));
+    let measured = client_size(text, has_icon, count, target_dpi(owner))?;
+    let well = measured.well;
+    let mut spec = FormSpec::new(title, WindowSize::Client(measured.client));
     spec.style = FormStyle::FixedDialog;
     spec.start = if owner.is_invalid() {
         StartPosition::CenterScreen
@@ -321,16 +409,18 @@ fn themed(
     }));
     let result = Rc::clone(&answer);
     let text = text.to_owned();
+    let display = measured.display.clone();
     window::run_modal(
         owner,
         spec,
-        tree(&text, icon, buttons, well),
+        tree(&measured.display, icon, buttons, well, measured.text_top),
         move |form, event| {
             match event {
                 Event::Created => {
                     form.edit_set_text(COPY_ID, &text);
-                    if well {
-                        form.edit_set_text(TEXT_ID, &crlf(&text));
+                    if well.is_some() {
+                        form.edit_set_text(TEXT_ID, &crlf(&display));
+                        set_well_gap(form, form.dpi());
                         form.edit_scroll_to_top(TEXT_ID);
                     }
                     if buttons == Buttons::YesNo {
@@ -352,6 +442,7 @@ fn themed(
                 }
                 // An OK box closes as OK; a Yes/No box cannot be closed without an answer.
                 Event::CloseRequest => return buttons == Buttons::Ok,
+                Event::Resize { dpi, .. } if well.is_some() => set_well_gap(form, dpi),
                 _ => {}
             }
             true
@@ -455,7 +546,7 @@ pub(crate) mod testing {
 
     /// The message text of a themed box (empty while it is still being built).
     pub fn text(dialog: HWND) -> String {
-        control(dialog, TEXT_ID)
+        control(dialog, COPY_ID)
             .map(window_text)
             .unwrap_or_default()
     }
@@ -524,7 +615,8 @@ pub(crate) mod testing {
                     "Synthetic keyboard check",
                     Icon::Information,
                     buttons,
-                    false,
+                    None,
+                    0,
                 ),
                 move |form, event| {
                     if let Event::Click(id) = event {
@@ -1047,8 +1139,9 @@ mod tests {
         for text in ["Hardware data refreshed successfully!", long] {
             for buttons in [Buttons::Ok, Buttons::YesNo] {
                 let real = target_dpi(HWND::default());
-                let (size, well) =
+                let measured =
                     client_size(text, true, buttons_of(buttons).len() as i32, real).unwrap();
+                let (size, well) = (measured.client, measured.well.is_some());
                 let default = if buttons == Buttons::Ok { IDOK } else { IDYES };
                 let mut spec = FormSpec::new("Codex message-body review", WindowSize::Client(size));
                 spec.style = FormStyle::FixedDialog;
@@ -1059,13 +1152,20 @@ mod tests {
                 let form = Form::create(
                     HWND::default(),
                     spec.clone(),
-                    tree(text, Icon::Error, buttons, well),
+                    tree(
+                        &measured.display,
+                        Icon::Error,
+                        buttons,
+                        measured.well,
+                        measured.text_top,
+                    ),
                     |_, _| true,
                 )
                 .unwrap();
                 form.edit_set_text(COPY_ID, text);
                 if well {
-                    form.edit_set_text(TEXT_ID, &crlf(text));
+                    form.edit_set_text(TEXT_ID, &crlf(&measured.display));
+                    set_well_gap(&form, form.dpi());
                     form.edit_scroll_to_top(TEXT_ID);
                 }
                 form.show();
