@@ -56,22 +56,20 @@ use windows::{
         Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, ClientToScreen, CreateSolidBrush,
-            DFC_BUTTON, DFCS_BUTTONCHECK, DFCS_CHECKED, DFCS_FLAT, DIB_RGB_COLORS,
-            DRAW_TEXT_FORMAT, DRAWTEXTPARAMS, DT_BOTTOM, DT_CALCRECT, DT_CENTER, DT_EDITCONTROL,
-            DT_END_ELLIPSIS, DT_HIDEPREFIX, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE,
-            DT_VCENTER, DT_WORDBREAK, DeleteObject, DrawFocusRect, DrawFrameControl, DrawTextExW,
-            EndPaint, FillRect, GetDC, GetTextMetricsW, HBRUSH, HDC, HFONT, HGDIOBJ,
-            InvalidateRect, MapWindowPoints, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkColor,
-            SetBkMode, SetDIBitsToDevice, SetTextColor, TEXTMETRICW, TRANSPARENT,
+            DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DRAWTEXTPARAMS, DT_BOTTOM, DT_CALCRECT, DT_CENTER,
+            DT_EDITCONTROL, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE,
+            DT_VCENTER, DT_WORDBREAK, DeleteObject, DrawTextExW, EndPaint, FillRect, GetDC,
+            GetTextMetricsW, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, MapWindowPoints,
+            PAINTSTRUCT, ReleaseDC, SelectObject, SetBkColor, SetBkMode, SetDIBitsToDevice,
+            SetTextColor, TEXTMETRICW, TRANSPARENT,
         },
         System::SystemInformation::GetTickCount,
         UI::{
             Controls::{
                 BPBF_COMPATIBLEBITMAP, BeginBufferedPaint, BufferedPaintInit, BufferedPaintUnInit,
-                CloseThemeData, DRAWITEMSTRUCT, DrawThemeBackground, EM_REPLACESEL, EM_SCROLLCARET,
-                EM_SETLIMITTEXT, EM_SETSEL, EndBufferedPaint, HTHEME, ODS_FOCUS, ODS_NOFOCUSRECT,
-                ODS_SELECTED, OpenThemeData, WC_BUTTONW, WC_EDITW, WC_LISTBOXW, WC_STATICW,
-                WM_MOUSELEAVE,
+                DRAWITEMSTRUCT, EM_REPLACESEL, EM_SCROLLCARET, EM_SETLIMITTEXT, EM_SETSEL,
+                EndBufferedPaint, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED, WC_BUTTONW, WC_EDITW,
+                WC_LISTBOXW, WC_STATICW, WM_MOUSELEAVE,
             },
             Input::KeyboardAndMouse::{
                 EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, SetFocus, TME_LEAVE,
@@ -87,10 +85,10 @@ use windows::{
                 LB_ADDSTRING, LB_ERR, LB_GETCURSEL, LB_GETTEXT, LB_GETTEXTLEN, LB_RESETCONTENT,
                 LB_SETITEMHEIGHT, LBN_DBLCLK, LBN_SELCHANGE, LBS_HASSTRINGS, LBS_NOINTEGRALHEIGHT,
                 LBS_NOTIFY, LBS_OWNERDRAWFIXED, LBS_WANTKEYBOARDINPUT, LoadCursorW, RemovePropW,
-                SM_CXVSCROLL, SendMessageW, SetCursor, SetPropW, SetWindowTextW, UISF_HIDEACCEL,
-                UISF_HIDEFOCUS, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CHAR, WM_CTLCOLOREDIT,
-                WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND, WM_GETDLGCODE,
-                WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT,
+                SM_CXVSCROLL, SendMessageW, SetCursor, SetPropW, SetWindowTextW, UISF_HIDEFOCUS,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CHAR, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+                WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND, WM_GETDLGCODE, WM_KEYDOWN,
+                WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCPAINT, WM_PAINT,
                 WM_QUERYUISTATE, WM_SETCURSOR, WM_SETFOCUS, WM_SETFONT, WM_SETREDRAW,
                 WM_SHOWWINDOW, WM_SIZE, WM_TIMER, WM_UPDATEUISTATE, WM_VKEYTOITEM, WS_CHILD,
                 WS_CLIPSIBLINGS, WS_HSCROLL, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
@@ -104,9 +102,6 @@ const SUBCLASS_ID: usize = 0x4857_4944; // "HWID"
 const STATE_PROP: PCWSTR = w!("HWIDChecker.Ctl");
 const UNBOUNDED: i32 = i32::MAX;
 const BST_PUSHED: isize = 0x0004;
-const BP_CHECKBOX: i32 = 3;
-const CBS_UNCHECKEDNORMAL: i32 = 1;
-const CBS_CHECKEDNORMAL: i32 = 5;
 /// `ButtonBaseAdapter.LayoutOptions.TextImageInset` (not DPI scaled in WinForms).
 const TEXT_IMAGE_INSET: i32 = 2;
 
@@ -141,7 +136,6 @@ pub enum ButtonKind {
 /// An owner-drawn button (`FlatStyle.Flat` in C#; the look comes from `kind`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ButtonSpec {
-    /// Text; `&` marks a mnemonic like WinForms `UseMnemonic`.
     pub text: String,
     /// Font.
     pub font: FontSpec,
@@ -389,12 +383,12 @@ impl Ctl {
         }
     }
 
-    /// The icon font of a button with an icon.
     pub fn icon_font(&self) -> Option<FontSpec> {
         match self {
             Ctl::Button(b) if b.icon.is_some() || b.toggle => {
                 Some(theme::icon_font(theme::ICON_PX))
             }
+            Ctl::CheckedList(_) => Some(theme::icon_font(theme::CHECK_MARK_PX)),
             _ => None,
         }
     }
@@ -511,18 +505,6 @@ impl Drop for Select {
         // SAFETY: Restores the object that was selected before `new`.
         unsafe {
             SelectObject(self.hdc, self.old);
-        }
-    }
-}
-
-/// An open visual-style theme, closed on drop.
-struct Theme(HTHEME);
-
-impl Drop for Theme {
-    fn drop(&mut self) {
-        // SAFETY: The handle came from OpenThemeData and is closed once.
-        unsafe {
-            let _ = CloseThemeData(self.0);
         }
     }
 }
@@ -995,7 +977,7 @@ fn ring_rect(hwnd: HWND, dpi: u32) -> Option<Rect> {
         .and_then(|st| match &st.data {
             Data::Edit(e) if e.spec.single_line => e.frame.get(),
             Data::Edit(_) | Data::List(_) => rect_in_parent(hwnd).map(|area| {
-                let inset = theme::STROKE + dpi::scale(theme::EDIT_INNER_MARGIN, dpi);
+                let inset = frame_inset(&st.data, dpi);
                 area.deflate(Pad {
                     l: -inset,
                     t: -inset,
@@ -1035,8 +1017,6 @@ fn invalidate_ring(st: &CtlState) {
     }
 }
 
-/// Paints the focus ring of `parent`'s focused kit button, if focus cues are on. Called from the
-/// container's `WM_PAINT`; `background` is the container's back color.
 pub(crate) fn paint_focus_ring(parent: HWND, hdc: HDC, background: Color) {
     // SAFETY: Reads this thread's focus window.
     let focus = unsafe { GetFocus() };
@@ -1047,7 +1027,8 @@ pub(crate) fn paint_focus_ring(parent: HWND, hdc: HDC, background: Color) {
     let Some(st) = state_of(focus) else {
         return;
     };
-    if !(is_button(focus) || is_input(focus)) || !st.ui_state().0 {
+    let input = is_input(focus);
+    if !(input || (is_button(focus) && st.focus_cues())) {
         return;
     }
     let dpi = st.dpi.get();
@@ -1107,7 +1088,6 @@ struct ButtonData {
     pending: Cell<bool>,
     checked: Cell<bool>,
     fore: Cell<Option<Color>>,
-    badge_font: RefCell<Option<dpi::Font>>,
 }
 
 struct EditData {
@@ -1117,6 +1097,7 @@ struct EditData {
     longest: Cell<i32>,
     /// Re-entrancy guard: showing a bar sends WM_SIZE to the edit.
     updating_bars: Cell<bool>,
+    frozen: Cell<bool>,
     /// Outer input frame in parent coordinates; the native EDIT occupies its interior.
     frame: Cell<Option<Rect>>,
 }
@@ -1241,14 +1222,6 @@ pub(crate) fn create(
                 pending: Cell::new(false),
                 checked: Cell::new(false),
                 fore: Cell::new(None),
-                badge_font: RefCell::new(if b.toggle && b.kind == ButtonKind::Sidebar {
-                    Some(dpi::Font::new(
-                        theme::icon_font(theme::TOOLS_BADGE_PX),
-                        dpi,
-                    )?)
-                } else {
-                    None
-                }),
             }),
         ),
         Ctl::Label(l) => (
@@ -1285,6 +1258,7 @@ pub(crate) fn create(
                     brush: Brush::new(e.back),
                     longest: Cell::new(0),
                     updating_bars: Cell::new(false),
+                    frozen: Cell::new(false),
                     frame: Cell::new(None),
                 }),
             )
@@ -1294,6 +1268,7 @@ pub(crate) fn create(
             "",
             base | WS_TABSTOP
                 | WS_VSCROLL
+                | WS_HSCROLL
                 | WINDOW_STYLE(
                     (LBS_OWNERDRAWFIXED
                         | LBS_HASSTRINGS
@@ -1436,6 +1411,7 @@ pub(crate) fn create(
                 );
             }
             edit_set_margins(hwnd, dpi);
+            edit_set_format(hwnd);
             edit_update_bars(hwnd);
         }
         Ctl::CheckedList(_) | Ctl::Table(_) => {
@@ -1622,7 +1598,21 @@ impl CtlState {
                         e.longest.set(widest_line(self.font.get(), &text(hwnd)));
                     }
                 }
+                edit_set_format(hwnd);
                 edit_update_bars(hwnd);
+                Some(r)
+            }
+            (Data::Edit(e), WM_PAINT) if !e.spec.single_line => {
+                let r = def(hwnd, msg, wparam, lparam);
+                clear_below_lines(hwnd, e.spec.back, HDC(wparam.0 as *mut core::ffi::c_void));
+                Some(r)
+            }
+            (Data::Edit(_) | Data::List(_), WM_NCPAINT) => {
+                let region = Region::copy_of(wparam);
+                let r = def(hwnd, msg, wparam, lparam);
+                if let Ok(region) = region {
+                    paint_scroll_corner(hwnd, self.dpi.get(), region);
+                }
                 Some(r)
             }
             (Data::Edit(_), WM_CHAR) if wparam.0 == 1 => Some(LRESULT(0)),
@@ -1694,9 +1684,8 @@ impl CtlState {
         super::window::control_event(self.hwnd, self.id, event);
     }
 
-    fn ui_state(&self) -> (bool, bool) {
-        let s = send(self.hwnd, WM_QUERYUISTATE, 0, 0).0 as u32;
-        (s & UISF_HIDEFOCUS == 0, s & UISF_HIDEACCEL == 0)
+    fn focus_cues(&self) -> bool {
+        send(self.hwnd, WM_QUERYUISTATE, 0, 0).0 as u32 & UISF_HIDEFOCUS == 0
     }
 
     // -- button ----------------------------------------------------------------------------
@@ -1709,9 +1698,13 @@ impl CtlState {
         let pushed = enabled && send(self.hwnd, BM_GETSTATE, 0, 0).0 & BST_PUSHED != 0;
         let hover = enabled && b.hover.get();
         let checked = b.checked.get();
-        let (_, show_accel) = self.ui_state();
         let container = self.back.get();
-        let (fill_color, text_color, border) = match spec.kind {
+        let look = if spec.kind == ButtonKind::Sidebar && spec.toggle {
+            ButtonKind::Outline
+        } else {
+            spec.kind
+        };
+        let (fill_color, text_color, border) = match look {
             ButtonKind::Primary => (
                 if !enabled {
                     theme::DISABLED_BUTTON
@@ -1838,21 +1831,16 @@ impl CtlState {
             }
             // Sidebar items are one line with an end ellipsis (DESIGN.md 8.7, 11.3); other
             // buttons keep the WinForms word break.
-            let mut flags = if spec.kind == ButtonKind::Sidebar {
-                align_flags(spec.align) | DT_SINGLELINE | DT_END_ELLIPSIS
-            } else if spec.single_line {
-                align_flags(spec.align) | DT_SINGLELINE
-            } else {
-                align_flags(spec.align) | DT_WORDBREAK | DT_EDITCONTROL
-            };
-            if !show_accel {
-                flags |= DT_HIDEPREFIX;
-            }
-            if spec.toggle {
-                flags |= DT_NOPREFIX;
-            }
+            let flags = DT_NOPREFIX
+                | if spec.kind == ButtonKind::Sidebar {
+                    align_flags(spec.align) | DT_SINGLELINE | DT_END_ELLIPSIS
+                } else if spec.single_line {
+                    align_flags(spec.align) | DT_SINGLELINE
+                } else {
+                    align_flags(spec.align) | DT_WORDBREAK | DT_EDITCONTROL
+                };
             let font = self.font.get();
-            let icon = if checked && spec.toggle && spec.kind != ButtonKind::Sidebar {
+            let icon = if checked && spec.toggle {
                 Some(theme::glyph::CHECK_MARK)
             } else {
                 spec.icon
@@ -1886,29 +1874,6 @@ impl CtlState {
                     h: icon_px,
                 };
                 draw_glyph(hdc, glyph, self.icon_font.get(), icon_rect, text_color);
-                if let Some(font) = b.badge_font.borrow().as_ref() {
-                    let size = dpi::scale(theme::TOOLS_BADGE_PX, dpi);
-                    let offset = dpi::scale(theme::TOOLS_BADGE_OFFSET, dpi);
-                    let badge = Rect {
-                        x: icon_rect.right() - size + offset,
-                        y: icon_rect.bottom() - size + offset,
-                        w: size,
-                        h: size,
-                    };
-                    // Clear the underlying sync stroke so the small state glyph stays legible.
-                    fill(hdc, badge, fill_color);
-                    draw_glyph(
-                        hdc,
-                        if checked {
-                            theme::glyph::CHECK_MARK
-                        } else {
-                            theme::glyph::CANCEL
-                        },
-                        font.handle(),
-                        badge,
-                        text_color,
-                    );
-                }
                 max_bounds.x = block.x + icon_w;
                 max_bounds.w = (block.right() - max_bounds.x).max(1);
             } else {
@@ -2278,6 +2243,39 @@ impl CtlState {
         let glyph = dpi::scale(theme::CHECK_GLYPH, dpi);
         let h = (font_h + 2 * dpi::scale(theme::LIST_ITEM_BORDER, dpi)).max(glyph + 2);
         send(self.hwnd, LB_SETITEMHEIGHT, 0, h as isize);
+        self.update_list_extent();
+    }
+
+    fn update_list_extent(&self) {
+        use windows::Win32::UI::WindowsAndMessaging::{LB_GETCOUNT, LB_SETHORIZONTALEXTENT};
+        if !matches!(self.data, Data::List(_)) {
+            return;
+        }
+        let count = send(self.hwnd, LB_GETCOUNT, 0, 0).0.max(0) as usize;
+        let font = self.font.get();
+        let widest = (0..count)
+            .map(|index| {
+                let len = send(self.hwnd, LB_GETTEXTLEN, index, 0).0;
+                let mut buf = vec![0u16; usize::try_from(len).unwrap_or(0) + 1];
+                send(self.hwnd, LB_GETTEXT, index, buf.as_mut_ptr() as isize);
+                widest_line(font, list_display_name(&from_wide(&buf)))
+            })
+            .max()
+            .unwrap_or(0);
+        let dc = ScreenDc::new();
+        let margins = text_margins(dc.0, font);
+        let dpi = self.dpi.get();
+        let extent = if widest == 0 {
+            0
+        } else {
+            dpi::scale(theme::CHECK_GLYPH, dpi)
+                + dpi::scale(theme::LIST_ITEM_START, dpi) * 2
+                + theme::STROKE
+                + margins.iLeftMargin
+                + widest
+                + margins.iRightMargin
+        };
+        send(self.hwnd, LB_SETHORIZONTALEXTENT, extent as usize, 0);
     }
 
     /// `CheckedListBox.LbnSelChange`: toggles the selected item; returns it and its new state.
@@ -2303,11 +2301,13 @@ impl CtlState {
 
     /// `CheckedListBox.OnDrawItem`.
     fn draw_list_item(&self, l: &ListData, dis: &DRAWITEMSTRUCT) {
+        use windows::Win32::UI::WindowsAndMessaging::LB_GETHORIZONTALEXTENT;
         let index = dis.itemID as i32;
+        let extent = send(self.hwnd, LB_GETHORIZONTALEXTENT, 0, 0).0 as i32;
         let bounds = Rect {
             x: dis.rcItem.left,
             y: dis.rcItem.top,
-            w: dis.rcItem.right - dis.rcItem.left,
+            w: (dis.rcItem.right - dis.rcItem.left).max(extent),
             h: dis.rcItem.bottom - dis.rcItem.top,
         };
         let checked = l.checked.borrow();
@@ -2336,9 +2336,22 @@ impl CtlState {
         let text = from_wide(&buf);
         let focus = dis.itemState.0 & ODS_FOCUS.0 != 0 && dis.itemState.0 & ODS_NOFOCUSRECT.0 == 0;
         let font = self.font.get();
-        let hwnd = self.hwnd;
-        buffered(dis.hDC, bounds, |hdc| {
-            fill(hdc, bounds, l.spec.back);
+        let check_font = self.icon_font.get();
+        let mut left = [POINT::default()];
+        // SAFETY: Converts one point in the item's live DC.
+        let _ = unsafe { windows::Win32::Graphics::Gdi::DPtoLP(dis.hDC, &mut left) };
+        let row = Rect {
+            x: left[0].x,
+            w: client(self.hwnd).w,
+            ..bounds
+        };
+        let area = Rect {
+            x: bounds.x.min(row.x),
+            w: bounds.right().max(row.right()) - bounds.x.min(row.x),
+            ..bounds
+        };
+        buffered(dis.hDC, area, |hdc| {
+            fill(hdc, area, l.spec.back);
             let mut centering = ((bounds.h - glyph) / 2).max(0);
             if centering + glyph > bounds.h {
                 centering = bounds.h - glyph;
@@ -2349,7 +2362,7 @@ impl CtlState {
                 w: glyph,
                 h: glyph,
             };
-            draw_check(hwnd, hdc, box_rect, is_checked);
+            draw_check(hdc, box_rect, is_checked, l.spec.back, check_font, dpi);
             let text_bounds = Rect {
                 x: bounds.x + glyph + start * 2,
                 y: bounds.y,
@@ -2372,11 +2385,7 @@ impl CtlState {
                 DT_NOPREFIX,
             );
             if focus {
-                let rc = rect(text_bounds);
-                // SAFETY: Valid DC and rectangle.
-                unsafe {
-                    let _ = DrawFocusRect(hdc, &rc);
-                }
+                frame(hdc, row, theme::FOCUS_RING);
             }
         });
     }
@@ -2477,28 +2486,22 @@ impl CtlState {
 
 const WM_COMMAND_ID: u32 = windows::Win32::UI::WindowsAndMessaging::WM_COMMAND;
 
-fn draw_check(hwnd: HWND, hdc: HDC, r: Rect, checked: bool) {
-    // SAFETY: Opens the BUTTON theme of our own window; closed by the guard.
-    let theme = Theme(unsafe { OpenThemeData(Some(hwnd), w!("BUTTON")) });
-    let mut rc = rect(r);
-    if !theme.0.is_invalid() {
-        let state = if checked {
-            CBS_CHECKEDNORMAL
-        } else {
-            CBS_UNCHECKEDNORMAL
-        };
-        // SAFETY: Valid theme, DC, and rectangle.
-        if unsafe { DrawThemeBackground(theme.0, hdc, BP_CHECKBOX, state, &rc, None) }.is_ok() {
-            return;
-        }
-    }
-    let mut state = DFCS_BUTTONCHECK | DFCS_FLAT;
+fn draw_check(hdc: HDC, r: Rect, checked: bool, background: Color, font: HFONT, dpi: u32) {
+    let radius = dpi::scale(theme::CHECK_RADIUS, dpi);
     if checked {
-        state |= DFCS_CHECKED;
-    }
-    // SAFETY: Valid DC and writable rectangle.
-    unsafe {
-        let _ = DrawFrameControl(hdc, &mut rc, DFC_BUTTON, state);
+        rounded_rect(hdc, r, radius, background, Some(theme::TEXT), None);
+        if !font.is_invalid() {
+            draw_glyph(hdc, theme::glyph::CHECK_MARK, font, r, theme::BG);
+        }
+    } else {
+        rounded_rect(
+            hdc,
+            r,
+            radius,
+            background,
+            Some(theme::CARD),
+            Some(theme::BORDER_STRONG),
+        );
     }
 }
 
@@ -2573,14 +2576,8 @@ pub(crate) fn measure(
             } else {
                 TEXT_IMAGE_INSET * 2
             };
-            // Prefix processing hides `&` with or without cues, so the width is the same.
             let flags = align_flags(b.align)
-                | if b.toggle {
-                    DT_NOPREFIX
-                } else {
-                    DRAW_TEXT_FORMAT(0)
-                }
-                | DT_HIDEPREFIX
+                | DT_NOPREFIX
                 | if b.single_line {
                     DT_SINGLELINE
                 } else {
@@ -2728,14 +2725,6 @@ pub(crate) fn apply_dpi(hwnd: HWND, font: HFONT, icon_font: HFONT, padding: Pad,
         if let Data::Table(t) = &st.data {
             t.apply_dpi(dpi);
         }
-        if let Data::Button(b) = &st.data
-            && b.badge_font.borrow().is_some()
-        {
-            match dpi::Font::new(theme::icon_font(theme::TOOLS_BADGE_PX), dpi) {
-                Ok(font) => *b.badge_font.borrow_mut() = Some(font),
-                Err(error) => win::record(error),
-            }
-        }
         // The form invalidates after the DPI layout; avoid drawing halfway through re-fonting.
         // (The edit subclass re-applies its margins and scroll bars on WM_SETFONT.)
         send(hwnd, WM_SETFONT, font.0 as usize, 0);
@@ -2768,7 +2757,6 @@ pub fn spinner_animates(hwnd: HWND) -> bool {
     })
 }
 
-/// Inputs keep native side margins; wells get all four margins from their parent.
 fn edit_set_margins(hwnd: HWND, dpi: u32) {
     use windows::Win32::UI::Controls::EM_SETMARGINS;
     use windows::Win32::UI::WindowsAndMessaging::{EC_LEFTMARGIN, EC_RIGHTMARGIN};
@@ -2805,10 +2793,169 @@ fn widest_line(font: HFONT, text: &str) -> i32 {
         .unwrap_or(0)
 }
 
-/// Shows each scroll bar of a text well only when its text needs it (DESIGN.md 4). The
-/// native edit shows both bars always; `longest` is kept across appends.
+fn edit_line_height(font: HFONT) -> i32 {
+    let dc = ScreenDc::new();
+    text_height(dc.0, font).max(1)
+}
+
+fn edit_set_format(hwnd: HWND) {
+    use windows::Win32::UI::Controls::EM_SETRECTNP;
+    let Some(st) = state_of(hwnd) else {
+        return;
+    };
+    if !matches!(&st.data, Data::Edit(e) if !e.spec.single_line) {
+        return;
+    }
+    let pad = dpi::scale(theme::EDIT_INNER_MARGIN, st.dpi.get());
+    let line_h = edit_line_height(st.font.get());
+    let c = client(hwnd);
+    let lines = ((c.h - 2 * pad) / line_h).max(1);
+    let rc = RECT {
+        left: pad,
+        top: pad,
+        right: (c.w - pad).max(pad + 1),
+        bottom: pad + lines * line_h,
+    };
+    send(hwnd, EM_SETRECTNP, 0, &rc as *const RECT as isize);
+    invalidate(hwnd);
+}
+
+fn occupied_lines(hwnd: HWND) -> i32 {
+    use windows::Win32::UI::Controls::{EM_GETLINECOUNT, EM_LINEINDEX, EM_LINELENGTH};
+    let lines = send(hwnd, EM_GETLINECOUNT, 0, 0).0 as i32;
+    if lines > 1 {
+        let start = send(hwnd, EM_LINEINDEX, (lines - 1) as usize, 0).0;
+        if start >= 0 && send(hwnd, EM_LINELENGTH, start as usize, 0).0 == 0 {
+            return lines - 1;
+        }
+    }
+    lines
+}
+
+fn format_rect(hwnd: HWND) -> RECT {
+    use windows::Win32::UI::Controls::EM_GETRECT;
+    let mut rc = RECT::default();
+    send(hwnd, EM_GETRECT, 0, &mut rc as *mut RECT as isize);
+    rc
+}
+
+fn visible_lines(hwnd: HWND, font: HFONT) -> i32 {
+    let rc = format_rect(hwnd);
+    (rc.bottom - rc.top) / edit_line_height(font)
+}
+
+fn has_style(hwnd: HWND, style: WINDOW_STYLE) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongPtrW};
+    // SAFETY: Reads the style of a live window of this thread.
+    let current = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+    current & style.0 != 0
+}
+
+fn scroll_to_line(hwnd: HWND, line: i32) {
+    use windows::Win32::UI::Controls::{EM_GETFIRSTVISIBLELINE, EM_LINESCROLL};
+    let first = send(hwnd, EM_GETFIRSTVISIBLELINE, 0, 0).0 as i32;
+    if line != first {
+        send(hwnd, EM_LINESCROLL, 0, (line - first) as isize);
+    }
+}
+
+struct Frozen {
+    hwnd: HWND,
+    owner: bool,
+}
+
+impl Frozen {
+    fn new(hwnd: HWND) -> Self {
+        let owner = state_of(hwnd).is_some_and(|st| match &st.data {
+            Data::Edit(e) if !e.frozen.get() && has_style(hwnd, WS_VISIBLE) => {
+                e.frozen.set(true);
+                true
+            }
+            _ => false,
+        });
+        if owner {
+            send(hwnd, WM_SETREDRAW, 0, 0);
+        }
+        Self { hwnd, owner }
+    }
+}
+
+impl Drop for Frozen {
+    fn drop(&mut self) {
+        use windows::Win32::Graphics::Gdi::{RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow};
+        if !self.owner {
+            return;
+        }
+        send(self.hwnd, WM_SETREDRAW, 1, 0);
+        if let Some(st) = state_of(self.hwnd)
+            && let Data::Edit(e) = &st.data
+        {
+            e.frozen.set(false);
+        }
+        // SAFETY: Repaint request for our own control, including its scroll bars.
+        unsafe {
+            let _ = RedrawWindow(
+                Some(self.hwnd),
+                None,
+                None,
+                RDW_ERASE | RDW_FRAME | RDW_INVALIDATE,
+            );
+        }
+    }
+}
+
+struct View {
+    selection: (u32, u32),
+    anchor: usize,
+    x_offset: i32,
+}
+
+fn horizontal_position(hwnd: HWND) -> i32 {
+    use windows::Win32::UI::WindowsAndMessaging::{GetScrollPos, SB_HORZ};
+    // SAFETY: Reads the native horizontal position of our own edit.
+    unsafe { GetScrollPos(hwnd, SB_HORZ) }
+}
+
+impl View {
+    fn of(hwnd: HWND) -> Self {
+        use windows::Win32::UI::Controls::{EM_GETFIRSTVISIBLELINE, EM_GETSEL, EM_LINEINDEX};
+        let (mut start, mut end) = (0u32, 0u32);
+        send(
+            hwnd,
+            EM_GETSEL,
+            &mut start as *mut u32 as usize,
+            &mut end as *mut u32 as isize,
+        );
+        let first = send(hwnd, EM_GETFIRSTVISIBLELINE, 0, 0).0;
+        let anchor = send(hwnd, EM_LINEINDEX, first.max(0) as usize, 0).0.max(0) as usize;
+        Self {
+            selection: (start, end),
+            anchor,
+            x_offset: horizontal_position(hwnd),
+        }
+    }
+
+    fn restore(&self, hwnd: HWND, first_line: Option<i32>) {
+        use windows::Win32::UI::Controls::EM_LINEFROMCHAR;
+        let (start, end) = self.selection;
+        send(hwnd, EM_SETSEL, start as usize, end as isize);
+        let line =
+            first_line.unwrap_or_else(|| send(hwnd, EM_LINEFROMCHAR, self.anchor, 0).0 as i32);
+        scroll_to_line(hwnd, line);
+        if horizontal_position(hwnd) != self.x_offset {
+            send(
+                hwnd,
+                windows::Win32::UI::WindowsAndMessaging::WM_HSCROLL,
+                windows::Win32::UI::WindowsAndMessaging::SB_THUMBPOSITION.0 as usize
+                    | ((self.x_offset.clamp(0, 0xFFFF) as usize) << 16),
+                0,
+            );
+        }
+    }
+}
+
 pub(crate) fn edit_update_bars(hwnd: HWND) {
-    use windows::Win32::UI::Controls::{EM_GETLINECOUNT, ShowScrollBar};
+    use windows::Win32::UI::Controls::ShowScrollBar;
     use windows::Win32::UI::WindowsAndMessaging::{SB_HORZ, SB_VERT, SM_CYHSCROLL};
     let Some(st) = state_of(hwnd) else {
         return;
@@ -2827,7 +2974,6 @@ pub(crate) fn edit_update_bars(hwnd: HWND) {
     }
     let _done = Done(&e.updating_bars);
     let dpi = st.dpi.get();
-    // Window size minus the native frame: the client size with no scroll bars.
     let mut rc = RECT::default();
     let mut origin = POINT::default();
     // SAFETY: Writable RECT and POINT of our own window.
@@ -2840,25 +2986,29 @@ pub(crate) fn edit_update_bars(hwnd: HWND) {
     let frame = origin.x - rc.left;
     let full_w = rc.right - rc.left - 2 * frame;
     let full_h = rc.bottom - rc.top - 2 * frame;
-    let font = st.font.get();
-    let dc = ScreenDc::new();
-    let mut tm = TEXTMETRICW::default();
-    {
-        let _sel = Select::new(dc.0, font);
-        // SAFETY: `tm` is writable; the DC has the font selected.
-        let _ = unsafe { GetTextMetricsW(dc.0, &mut tm) };
-    }
-    let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
-    let lines = send(hwnd, EM_GETLINECOUNT, 0, 0).0 as i32;
-    let text_h = lines * line_h;
+    let pad = dpi::scale(theme::EDIT_INNER_MARGIN, dpi);
+    let line_h = edit_line_height(st.font.get());
+    let _frozen = Frozen::new(hwnd);
+    let probe = (e.spec.word_wrap && has_style(hwnd, WS_VSCROLL)).then(|| {
+        let view = View::of(hwnd);
+        // SAFETY: Scroll bar visibility change on our own control.
+        unsafe {
+            let _ = ShowScrollBar(hwnd, SB_VERT, false);
+        }
+        edit_set_format(hwnd);
+        view
+    });
+    let lines = occupied_lines(hwnd);
+    let fits = |h: i32| lines <= (h - 2 * pad) / line_h;
     let text_w = e.longest.get() + 2;
     let bar_w = dpi::metric(SM_CXVSCROLL, dpi);
     let bar_h = dpi::metric(SM_CYHSCROLL, dpi);
     let horizontal_possible = !e.spec.word_wrap;
-    let mut vertical = text_h > full_h;
-    let horizontal = horizontal_possible && text_w > full_w - if vertical { bar_w } else { 0 };
+    let mut vertical = !fits(full_h);
+    let horizontal =
+        horizontal_possible && text_w > full_w - 2 * pad - if vertical { bar_w } else { 0 };
     if horizontal {
-        vertical = text_h > full_h - bar_h;
+        vertical = !fits(full_h - bar_h);
     }
     // SAFETY: Scroll bar visibility changes on our own control.
     unsafe {
@@ -2866,6 +3016,116 @@ pub(crate) fn edit_update_bars(hwnd: HWND) {
         if horizontal_possible {
             let _ = ShowScrollBar(hwnd, SB_HORZ, horizontal);
         }
+    }
+    edit_set_format(hwnd);
+    if let Some(view) = probe {
+        view.restore(hwnd, None);
+    }
+}
+
+fn clear_below_lines(hwnd: HWND, back: Color, given: HDC) {
+    let rc = format_rect(hwnd);
+    let c = client(hwnd);
+    if rc.bottom >= c.h {
+        return;
+    }
+    let strip = Rect {
+        x: 0,
+        y: rc.bottom,
+        w: c.w,
+        h: c.h - rc.bottom,
+    };
+    if !given.is_invalid() {
+        fill(given, strip, back);
+        return;
+    }
+    // SAFETY: The client DC of our own control, released below.
+    let dc = unsafe { GetDC(Some(hwnd)) };
+    if dc.is_invalid() {
+        return;
+    }
+    fill(dc, strip, back);
+    // SAFETY: Releases the DC obtained above.
+    unsafe {
+        ReleaseDC(Some(hwnd), dc);
+    }
+}
+
+struct Region(windows::Win32::Graphics::Gdi::HRGN);
+
+impl Region {
+    fn copy_of(update: WPARAM) -> Result<Option<Self>, ()> {
+        use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, HRGN, RGN_COPY, RGN_ERROR};
+        if update.0 <= 1 {
+            return Ok(None);
+        }
+        // SAFETY: Creates a new region and copies the caller's live update region into it.
+        unsafe {
+            let copy = CreateRectRgn(0, 0, 0, 0);
+            if copy.is_invalid() {
+                return Err(());
+            }
+            let region = Self(copy);
+            if CombineRgn(Some(copy), Some(HRGN(update.0 as *mut _)), None, RGN_COPY) == RGN_ERROR {
+                return Err(());
+            }
+            Ok(Some(region))
+        }
+    }
+}
+
+impl Drop for Region {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: This region is owned here and was not handed to GetDCEx.
+            unsafe {
+                let _ = DeleteObject(self.0.into());
+            }
+        }
+    }
+}
+
+fn paint_scroll_corner(hwnd: HWND, dpi: u32, region: Option<Region>) {
+    use windows::Win32::Graphics::Gdi::{DCX_INTERSECTRGN, DCX_WINDOW, GetDCEx, GetWindowDC};
+    use windows::Win32::UI::WindowsAndMessaging::SM_CYHSCROLL;
+    if !has_style(hwnd, WS_VSCROLL) || !has_style(hwnd, WS_HSCROLL) {
+        return;
+    }
+    let mut rc = RECT::default();
+    let mut origin = POINT::default();
+    // SAFETY: Writable RECT and POINT of our own window.
+    let known = unsafe {
+        GetWindowRect(hwnd, &mut rc).is_ok() && ClientToScreen(hwnd, &mut origin).as_bool()
+    };
+    if !known {
+        return;
+    }
+    let c = client(hwnd);
+    let corner = Rect {
+        x: origin.x - rc.left + c.w,
+        y: origin.y - rc.top + c.h,
+        w: dpi::metric(SM_CXVSCROLL, dpi),
+        h: dpi::metric(SM_CYHSCROLL, dpi),
+    };
+    let dc = match region {
+        Some(mut region) => {
+            // SAFETY: On success GetDCEx owns the region; on failure `region` still deletes it.
+            let dc = unsafe { GetDCEx(Some(hwnd), Some(region.0), DCX_WINDOW | DCX_INTERSECTRGN) };
+            if !dc.is_invalid() {
+                region.0 = Default::default();
+            }
+            dc
+        }
+        // SAFETY: The window DC of our own control, released below.
+        None => unsafe { GetWindowDC(Some(hwnd)) },
+    };
+    if dc.is_invalid() {
+        return;
+    }
+    fill(dc, corner, theme::SCROLL_TRACK);
+    // SAFETY: Releases the DC obtained above.
+    unsafe {
+        ReleaseDC(Some(hwnd), dc);
     }
 }
 
@@ -2914,6 +3174,13 @@ pub fn set_text(hwnd: HWND, text: &str) {
     invalidate(hwnd);
 }
 
+fn frame_inset(data: &Data, dpi: u32) -> i32 {
+    match data {
+        Data::Edit(_) => theme::STROKE,
+        _ => theme::STROKE + dpi::scale(theme::EDIT_INNER_MARGIN, dpi),
+    }
+}
+
 /// Insets wells/lists for the parent frame and centers a single-line input's text area.
 pub(crate) fn input_bounds(hwnd: HWND, bounds: Rect) -> Rect {
     let Some(st) = state_of(hwnd) else {
@@ -2923,7 +3190,7 @@ pub(crate) fn input_bounds(hwnd: HWND, bounds: Rect) -> Rect {
         Data::Table(t) => return t.bounds(&st, bounds),
         Data::Edit(e) if e.spec.single_line => e,
         Data::Edit(_) | Data::List(_) => {
-            let inset = theme::STROKE + dpi::scale(theme::EDIT_INNER_MARGIN, st.dpi.get());
+            let inset = frame_inset(&st.data, st.dpi.get());
             return bounds.deflate(Pad {
                 l: inset,
                 t: inset,
@@ -2973,8 +3240,7 @@ pub(crate) fn paint_input_frames(parent: HWND, hdc: HDC, background: Color) {
                     Data::Edit(_) | Data::List(_) => {
                         if let Some(area) = rect_in_parent(child) {
                             // Include the native scroll bars, but never paint over the child.
-                            let padding = dpi::scale(theme::EDIT_INNER_MARGIN, st.dpi.get());
-                            let inset = padding + theme::STROKE;
+                            let inset = frame_inset(&st.data, st.dpi.get());
                             let outer = area.deflate(Pad {
                                 l: -inset,
                                 t: -inset,
@@ -3204,52 +3470,78 @@ pub fn edit_set_text(hwnd: HWND, text: &str) {
     edit_update_bars(hwnd);
 }
 
-/// `TextBox.AppendText` + `SelectionStart = TextLength` + `ScrollToCaret`.
 pub fn edit_append(hwnd: HWND, text: &str) {
-    append_raw(hwnd, text);
-    edit_update_bars(hwnd);
-    send(hwnd, EM_SCROLLCARET, 0, 0);
+    edit_append_batch(hwnd, &[text]);
+}
+
+fn line_tail_before_end(hwnd: HWND) -> String {
+    use windows::Win32::UI::Controls::{EM_GETLINE, EM_LINEFROMCHAR, EM_LINEINDEX};
+    // SAFETY: Length query on our edit.
+    let len = unsafe { GetWindowTextLengthW(hwnd) } as usize;
+    let line = send(hwnd, EM_LINEFROMCHAR, len, 0).0.max(0) as usize;
+    let start = send(hwnd, EM_LINEINDEX, line, 0).0.max(0) as usize;
+    let tail = len.saturating_sub(start);
+    if tail == 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u16; tail.max(1)];
+    buf[0] = tail.min(usize::from(u16::MAX)) as u16;
+    let copied = send(hwnd, EM_GETLINE, line, buf.as_mut_ptr() as isize)
+        .0
+        .max(0) as usize;
+    String::from_utf16_lossy(&buf[..copied.min(buf.len())])
 }
 
 fn append_raw(hwnd: HWND, text: &str) {
+    let tail = line_tail_before_end(hwnd);
     let wide = to_wide(text);
     // SAFETY: Length query on our edit.
     let len = unsafe { GetWindowTextLengthW(hwnd) } as usize;
     send(hwnd, EM_SETSEL, len, len as isize);
     send(hwnd, EM_REPLACESEL, 0, wide.as_ptr() as isize);
-    // SAFETY: Length query on our edit.
-    let len = unsafe { GetWindowTextLengthW(hwnd) } as usize;
-    send(hwnd, EM_SETSEL, len, len as isize);
     if let Some(st) = state_of(hwnd)
         && let Data::Edit(e) = &st.data
     {
-        // The last line before the append may have grown: measure it with the new text.
-        let w = widest_line(st.font.get(), text);
+        let w = widest_line(st.font.get(), &(tail + text));
         e.longest.set(e.longest.get().max(w));
     }
 }
 
-/// Appends many chunks with redraw off, then repaints once (bulk status output).
 pub fn edit_append_batch(hwnd: HWND, chunks: &[&str]) {
-    send(hwnd, WM_SETREDRAW, 0, 0);
+    let Some(font) = state_of(hwnd).map(|st| st.font.get()) else {
+        return;
+    };
+    let _frozen = Frozen::new(hwnd);
+    let view = View::of(hwnd);
+    let at_bottom = !has_style(hwnd, WS_VSCROLL)
+        || send(
+            hwnd,
+            windows::Win32::UI::Controls::EM_GETFIRSTVISIBLELINE,
+            0,
+            0,
+        )
+        .0 as i32
+            + visible_lines(hwnd, font)
+            >= occupied_lines(hwnd);
+    let follow = view.selection.0 == view.selection.1 && at_bottom;
     for c in chunks {
         append_raw(hwnd, c);
     }
     edit_update_bars(hwnd);
-    send(hwnd, WM_SETREDRAW, 1, 0);
-    // SAFETY: Repaint request for our own control, including its frame and scroll bars.
-    unsafe {
-        let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
-            Some(hwnd),
-            None,
-            None,
-            windows::Win32::Graphics::Gdi::RDW_ERASE
-                | windows::Win32::Graphics::Gdi::RDW_FRAME
-                | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
-                | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+    if follow {
+        // SAFETY: Length query on our edit.
+        let len = unsafe { GetWindowTextLengthW(hwnd) };
+        let end = View {
+            selection: (len as u32, len as u32),
+            ..view
+        };
+        end.restore(
+            hwnd,
+            Some((occupied_lines(hwnd) - visible_lines(hwnd, font)).max(0)),
         );
+    } else {
+        view.restore(hwnd, None);
     }
-    send(hwnd, EM_SCROLLCARET, 0, 0);
 }
 
 /// `SelectionStart = 0` + `ScrollToCaret`.
@@ -3279,6 +3571,7 @@ pub fn list_set_items(hwnd: HWND, items: &[(String, bool)]) {
         }
         l.checked.borrow_mut().push(*checked);
     }
+    st.update_list_extent();
     invalidate(hwnd);
 }
 

@@ -244,7 +244,11 @@ fn on_click(form: &Form, state: &State, id: u16) {
             spawn_load(form, state, load, true);
         }
         EXPORT => export(form, state),
-        COPY => form.edit_copy_all(CONTENT),
+        COPY => {
+            if let Some(edit) = form.control(CONTENT) {
+                super::controls::copy_text(form.hwnd(), &super::controls::text(edit));
+            }
+        }
         COMPARE_EXPORTS | COMPARE_NOW => compare_exports(form, state, id),
         // The frozen dialogs report their own errors; a panic in one reaches the kit's handler
         // boundary (AD-42) instead of C#'s `Error opening ...` boxes.

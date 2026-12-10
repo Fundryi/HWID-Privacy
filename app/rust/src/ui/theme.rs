@@ -203,6 +203,7 @@ pub const PROGRESS_TRACK: Color = HOVER;
 pub const PROGRESS_FILL: Color = TEXT;
 /// Focus ring color.
 pub const FOCUS_RING: Color = SECONDARY;
+pub const SCROLL_TRACK: Color = Color::hex(0x171717);
 /// Marquee block advance per step (device pixels).
 pub const MARQUEE_STEP_PX: i32 = 4;
 /// Marquee step period: the progress control's `PBM_SETMARQUEE` timer.
@@ -413,6 +414,8 @@ pub const LIST_ITEM_START: i32 = 1;
 pub const LIST_ITEM_BORDER: i32 = 1;
 /// `CheckedListBox` check glyph size at 96 DPI.
 pub const CHECK_GLYPH: i32 = 13;
+pub const CHECK_RADIUS: i32 = 3;
+pub const CHECK_MARK_PX: i32 = 10;
 /// Scroll step for one scroll-bar arrow click in an AutoScroll panel.
 pub const SCROLL_LINE: i32 = 5;
 
@@ -462,10 +465,6 @@ pub const COMPARE_PAIR_PADDING: i32 = 8;
 pub const TOOLS_DIVIDER_MARGIN: Pad = pad(12, 8, 12, 8);
 /// Legacy sidebar trailing-check inset (kept for public API compatibility).
 pub const TOOLS_CHECK_INSET: i32 = 12;
-/// Size of the check/X badge on the sidebar toggle's leading icon.
-pub const TOOLS_BADGE_PX: i32 = 8;
-/// Badge extends this far beyond the icon's lower-right corner, into its existing gap.
-pub const TOOLS_BADGE_OFFSET: i32 = 2;
 /// Tools use the section item inset.
 pub const TOOLS_ROW_PADDING: Pad = SECTION_BUTTON_PADDING;
 /// Tools row outer margins match the section items, without a bottom gap.
