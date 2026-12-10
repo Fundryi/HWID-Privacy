@@ -559,6 +559,9 @@ pub(crate) const COMPARE_TEXT_GAP: i32 = 12;
 pub(crate) const COMPARE_LEGEND_GAP: i32 = 16;
 pub(crate) const COMPARE_SWATCH_GAP: i32 = 6;
 pub(crate) const COMPARE_BAR_MIN: i32 = 120;
+pub(crate) const COMPARE_HEADER_PADDING: Pad = pad(8, 8, 8, 0);
+pub(crate) const COMPARE_NAME_MIN: i32 = 48;
+pub(crate) const COMPARE_HSCROLL_STEP: i32 = 48;
 pub(crate) const COMPARE_COUNT_FONT: FontSpec = FontSpec {
     weight: SEMIBOLD,
     ..BUTTON_FONT

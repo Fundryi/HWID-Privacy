@@ -1,6 +1,7 @@
 //! Column strip, row typography and diff-aware value painting for the compare list.
 
 use super::*;
+use crate::ui::compare::text::{kind_text, status};
 
 impl TableData {
     pub(in crate::ui::controls) fn paint_frame(&self, st: &CtlState, dc: HDC) {
@@ -34,14 +35,15 @@ impl TableData {
         let padding = dpi::scale(theme::COMPARE_CELL_PADDING, st.dpi.get());
         let fonts = self.fonts.borrow();
         for (i, title) in ["Field", "Before", "After", "Status"].iter().enumerate() {
+            let tag = if i == 3 { padding } else { 0 };
             paint_text(
                 dc,
                 title,
                 fonts[0].handle(),
                 Rect {
-                    x: strip.x + columns[i] + padding - offset,
+                    x: strip.x + columns[i] + padding + tag - offset,
                     y: strip.y,
-                    w: columns[i + 1] - columns[i] - 2 * padding,
+                    w: columns[i + 1] - columns[i] - 2 * padding - tag,
                     h: strip.h,
                 },
                 theme::SECONDARY,
@@ -93,7 +95,15 @@ impl TableData {
             w: (right - x).max(0),
             h: area.h,
         };
-        let selected = dis.itemState.0 & ODS_SELECTED.0 != 0;
+        let selected = dis.itemState.0 & ODS_SELECTED.0 != 0 && row.id.selectable();
+        let focused = dis.itemState.0 & ODS_FOCUS.0 != 0
+            && dis.itemState.0 & ODS_NOFOCUSRECT.0 == 0
+            && row.id.selectable();
+        let ring = Rect {
+            x: area.x + self.scroll_offset(st.hwnd),
+            w: client(st.hwnd).w,
+            ..area
+        };
         buffered(dis.hDC, area, |dc| {
             fill(
                 dc,
@@ -113,6 +123,13 @@ impl TableData {
                     small,
                     span(padding, area.w - padding),
                     theme::WARNING,
+                ),
+                RowId::Empty => paint_text(
+                    dc,
+                    &row.label,
+                    small,
+                    span(padding, area.w - padding),
+                    theme::FAINT,
                 ),
                 RowId::More(_) => paint_text(
                     dc,
@@ -169,8 +186,11 @@ impl TableData {
                         + suffix_width
                         + if count_width > 0 { scale(12) } else { 0 }
                         + if section { 0 } else { position_width + gap };
+                    let name_min = width(dc, &row.label, title_font)
+                        .min(scale(theme::COMPARE_NAME_MIN))
+                        .min((end - x).max(0));
                     let title_width =
-                        width(dc, &row.label, title_font).min((end - x - reserve).max(0));
+                        width(dc, &row.label, title_font).min((end - x - reserve).max(name_min));
                     paint_text(
                         dc,
                         &row.label,
@@ -314,6 +334,9 @@ impl TableData {
                         );
                     }
                 }
+            }
+            if focused {
+                frame(dc, ring, theme::FOCUS_RING);
             }
         });
     }
@@ -478,10 +501,6 @@ fn paint_tag(
     device: bool,
     verdicts: bool,
 ) {
-    if row.not_unique && !verdicts {
-        paint_text(dc, "safe · not unique", font, area, theme::SECONDARY);
-        return;
-    }
     let (caption, color, fill_color, border) = if row.not_unique && !device {
         (
             "safe · not unique",
@@ -490,27 +509,38 @@ fn paint_tag(
             Some(theme::COMPARE_SAFE_BORDER),
         )
     } else {
-        let (text, color, fill) = match row.kind {
-            Change::Changed if verdict => {
-                ("changed", theme::SUCCESS, Some(theme::COMPARE_CHANGED_FILL))
-            }
-            Change::Same if verdict && row.weak => {
-                ("weak", theme::WARNING, Some(theme::COMPARE_WEAK_FILL))
-            }
-            Change::Same if verdict => ("unchanged", theme::DANGER, Some(theme::COMPARE_SAME_FILL)),
-            Change::Changed => ("changed", theme::SECONDARY, None),
-            Change::Same => ("unchanged", theme::FAINT, None),
-            Change::Added => ("added", theme::INFO, Some(theme::COMPARE_ADDED_FILL)),
-            Change::Removed => ("removed", theme::FAINT, Some(theme::COMPARE_REMOVED_FILL)),
-            Change::Moved => ("moved", theme::SECONDARY, Some(theme::COMPARE_MOVED_FILL)),
+        let (color, fill) = match row.kind {
+            Change::Changed if verdict => (theme::SUCCESS, Some(theme::COMPARE_CHANGED_FILL)),
+            Change::Same if verdict && row.weak => (theme::WARNING, Some(theme::COMPARE_WEAK_FILL)),
+            Change::Same if verdict => (theme::DANGER, Some(theme::COMPARE_SAME_FILL)),
+            Change::Changed => (theme::SECONDARY, None),
+            Change::Same => (theme::FAINT, None),
+            Change::Added => (theme::INFO, Some(theme::COMPARE_ADDED_FILL)),
+            Change::Removed => (theme::FAINT, Some(theme::COMPARE_REMOVED_FILL)),
+            Change::Moved => (theme::SECONDARY, Some(theme::COMPARE_MOVED_FILL)),
+        };
+        let text = if device {
+            kind_text(row.kind)
+        } else {
+            status(row, verdicts)
         };
         (text, color, fill, None)
     };
+    let pad = dpi::scale(theme::COMPARE_CELL_PADDING, dpi);
     if fill_color.is_none() && border.is_none() {
-        paint_text(dc, caption, font, area, color);
+        paint_text(
+            dc,
+            caption,
+            font,
+            Rect {
+                x: area.x + pad,
+                w: area.w - pad,
+                ..area
+            },
+            color,
+        );
         return;
     }
-    let pad = dpi::scale(theme::COMPARE_CELL_PADDING, dpi);
     let h = dpi::scale(theme::COMPARE_TAG_HEIGHT, dpi);
     let tag = Rect {
         w: width(dc, caption, font) + 2 * pad,

@@ -132,19 +132,10 @@ pub(super) fn label(
             area.w -= inset;
             paint_value(dc, &spec.text, font, area, spec.fore);
         }
+        CompareLabel::Text => paint_value(dc, &spec.text, font, area, spec.fore),
         CompareLabel::Verdict(counts, enabled) => {
             if !enabled || counts == [0; 2] {
-                paint_value(
-                    dc,
-                    if enabled {
-                        "No identifiers found"
-                    } else {
-                        "Masked exports: spoof verdict unavailable"
-                    },
-                    font,
-                    area,
-                    theme::FAINT,
-                );
+                paint_value(dc, &spec.text, font, area, theme::FAINT);
                 return;
             }
             let parts = [

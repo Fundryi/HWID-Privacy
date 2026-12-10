@@ -181,10 +181,14 @@ fn collect(
                     None => (compare::read_with(&after, &list)?, None),
                 };
                 if right.is_empty() {
-                    return Err(ReadError::Empty(format!(
-                        "No hardware values found in: {}",
-                        after.display()
-                    )));
+                    return Err(if live {
+                        ReadError::Empty(format!(
+                            "No hardware values found in: {}",
+                            after.display()
+                        ))
+                    } else {
+                        compare::empty_file(&after)
+                    });
                 }
                 if left.masked != right.masked {
                     let path = if left.masked { &before } else { &after };
@@ -274,17 +278,26 @@ fn show_result(
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let last_dpi = Cell::new(0);
+    let reserved_dpi = Cell::new(0);
     window::run_modal(owner, spec, nodes, move |form, event| {
         match &event {
             Event::Created => {
                 form.relayout();
+                if live.is_some() {
+                    reserve_old_copies(form, &reserved_dpi);
+                }
                 place_shared_list(form, form.client_size(), &last_dpi);
                 form.relayout();
                 if live.is_some() {
                     form.set_enabled(OLD_COPIES, table.borrow().has_lost_ids());
                 }
             }
-            Event::Resize { client, .. } => place_shared_list(form, *client, &last_dpi),
+            Event::Resize { client, .. } => {
+                if live.is_some() {
+                    reserve_old_copies(form, &reserved_dpi);
+                }
+                place_shared_list(form, *client, &last_dpi);
+            }
             Event::Click(OLD_COPIES) => {
                 if let Some(live) = &live {
                     search_old_copies(form, live.clone(), before_path.clone(), cancel.clone());
@@ -322,7 +335,6 @@ fn search_old_copies(form: &Form, live: Arc<Live>, before: PathBuf, cancel: Arc<
     };
     form.set_text(OLD_COPIES, "Searching...");
     form.set_enabled(OLD_COPIES, false);
-    form.relayout();
     let spawned = std::thread::Builder::new()
         .name("old copies".to_owned())
         .spawn(move || {
@@ -335,13 +347,36 @@ fn search_old_copies(form: &Form, live: Arc<Live>, before: PathBuf, cancel: Arc<
     if let Err(error) = spawned {
         form.set_text(OLD_COPIES, "Old copies");
         form.set_enabled(OLD_COPIES, true);
-        form.relayout();
         window::show_error(
             form.hwnd(),
             &win::Error::msg("thread::spawn", error.to_string()).to_string(),
             "Old Copies Error",
         );
     }
+}
+
+fn reserve_old_copies(form: &Form, reserved: &Cell<u32>) {
+    let dpi = form.dpi();
+    if reserved.replace(dpi) == dpi {
+        return;
+    }
+    let set_min = |w: i32| {
+        form.with_tree(|t| {
+            if let Some(node) = t.find_mut(OLD_COPIES) {
+                node.min.w = w;
+            }
+        });
+    };
+    let current = form.text(OLD_COPIES);
+    let mut widest = form.scale(theme::COPY_BUTTON_SIZE.w);
+    set_min(widest);
+    for caption in ["Old copies", "Searching..."] {
+        form.set_text(OLD_COPIES, caption);
+        let w = form.with_tree(|t| t.find(OLD_COPIES).map(|node| node.bounds.w));
+        widest = widest.max(w.flatten().unwrap_or(0));
+    }
+    set_min(widest);
+    form.set_text(OLD_COPIES, &current);
 }
 
 struct OldCopiesResult(Result<report::old_copies::OldCopies, String>);
@@ -356,7 +391,6 @@ fn old_copies_result(
     let OldCopiesResult(result) = value.downcast_ref::<OldCopiesResult>()?;
     form.set_text(OLD_COPIES, "Old copies");
     form.set_enabled(OLD_COPIES, true);
-    form.relayout();
     Some(result.clone())
 }
 
@@ -369,19 +403,18 @@ fn handle(
     match event {
         Event::Created => {
             sync_filters(form, &table.borrow());
+            let verdicts = table.borrow().verdicts();
+            form.set_enabled(UNCHANGED, verdicts);
+            form.set_enabled(SAFE, verdicts);
             form.table_refresh(TEXT);
         }
         Event::Toggled(id, on) if FILTERS.contains(&id) || id == ALL => {
             {
                 let mut model = table.borrow_mut();
                 if id == ALL {
-                    model.all = on;
-                    model.filters = [on; 4];
+                    model.set_all(on);
                 } else if let Some(index) = FILTERS.iter().position(|filter| *filter == id) {
-                    model.filters[index] = on;
-                    if !on {
-                        model.all = false;
-                    }
+                    model.set_filter(index, on);
                 }
                 sync_filters(form, &model);
             }
@@ -482,18 +515,13 @@ fn parts(
         (0, "Before", before, BEFORE_LABEL, BEFORE_NAME),
         (1, "After", after, AFTER_LABEL, AFTER_NAME),
     ] {
+        let mut caption = LabelSpec::new(caption, theme::SECTION_META_FONT, theme::SECONDARY);
+        caption.compare = Some(controls::CompareLabel::Text);
         names.push(
-            Node::leaf(
-                label,
-                Ctl::Label(LabelSpec::new(
-                    caption,
-                    theme::SECTION_META_FONT,
-                    theme::SECONDARY,
-                )),
-            )
-            .fill()
-            .margin(theme::NO_PAD)
-            .cell(0, row),
+            Node::leaf(label, Ctl::Label(caption))
+                .fill()
+                .margin(theme::NO_PAD)
+                .cell(0, row),
         );
         names.push(
             Node::leaf(
@@ -565,6 +593,7 @@ fn parts(
     .cell(0, 0);
     let model = table.borrow();
     let counts = model.counts;
+    let verdicts = model.verdicts();
     let extras = model.extras;
     let verdict_text = text::verdict(&model);
     let mut verdict = LabelSpec::new(&verdict_text, theme::BUTTON_FONT, theme::TEXT);
@@ -575,19 +604,35 @@ fn parts(
         .cell(0, 2);
     let shared_list = model.shared_list.clone();
     let captions = [
-        (
-            CHANGED,
-            format!("Changed {}", counts[1]),
-            Some((theme::SUCCESS, false)),
-        ),
+        if verdicts {
+            (
+                CHANGED,
+                format!("Changed {}", counts[1]),
+                Some((theme::SUCCESS, false)),
+            )
+        } else {
+            (
+                CHANGED,
+                format!("{} {}", text::TEXT_CHANGED, model.text_changes()),
+                Some((theme::SECONDARY, false)),
+            )
+        },
         (
             UNCHANGED,
-            format!("Unchanged {}", counts[0]),
+            if verdicts {
+                format!("Unchanged {}", counts[0])
+            } else {
+                "Unchanged".to_owned()
+            },
             Some((theme::DANGER, false)),
         ),
         (
             SAFE,
-            format!("Safe (not unique) {}", extras[0]),
+            if verdicts {
+                format!("Safe (not unique) {}", extras[0])
+            } else {
+                "Safe (not unique)".to_owned()
+            },
             Some((theme::COMPARE_SAFE, true)),
         ),
         (
@@ -643,10 +688,7 @@ fn parts(
     .auto_size()
     .card(theme::HEADER_RADIUS)
     .back(theme::CARD)
-    .padding(Pad {
-        b: 0,
-        ..theme::HEADER_PADDING
-    })
+    .padding(theme::COMPARE_HEADER_PADDING)
     .margin(theme::HEADER_MARGIN)
     .cell(0, 0);
     let well = Node::leaf(TEXT, Ctl::Table(table))
@@ -681,24 +723,19 @@ fn parts(
             })
     })
     .collect();
+    let mut source = LabelSpec::new(&shared_list, theme::SMALL_FONT, theme::FAINT);
+    source.compare = Some(controls::CompareLabel::Text);
     legend.push(
-        Node::leaf(
-            SHARED_LIST,
-            Ctl::Label(LabelSpec::new(
-                &shared_list,
-                theme::SMALL_FONT,
-                theme::FAINT,
-            )),
-        )
-        .auto_size()
-        .min(Size {
-            w: 0,
-            h: theme::COMPARE_ROW_HEIGHT,
-        })
-        .margin(Pad {
-            r: theme::COMPARE_LEGEND_GAP,
-            ..theme::NO_PAD
-        }),
+        Node::leaf(SHARED_LIST, Ctl::Label(source))
+            .auto_size()
+            .min(Size {
+                w: 0,
+                h: theme::COMPARE_ROW_HEIGHT,
+            })
+            .margin(Pad {
+                r: theme::COMPARE_LEGEND_GAP,
+                ..theme::NO_PAD
+            }),
     );
     let legend = Node::flow(FlowDir::LeftToRight, true, legend)
         .fill()
