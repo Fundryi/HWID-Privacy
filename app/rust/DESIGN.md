@@ -12,11 +12,11 @@ Origin: adapted on 2026-10-03 from a design handoff for a dark Rust launcher (zi
 
 ## 1. What is fixed and what is free
 
-**Fixed by the C# app (do not change):** the set of windows, control order, button order and texts, message texts, keyboard and close rules, and every flow. The port must feel like the same program.
+**Kept from the C# app:** the set of windows, control order, button order, keyboard and close rules, and the flows. The C# app is retired, so parity is no longer a goal on its own: a text, flow or keyboard rule changes when the old behaviour is wrong, misleading or unclear, and the section that owns it records the new rule in the same change.
 
 **Fixed at 100 percent DPI on a screen that fits the C# window:** window default and minimum sizes and resize behaviour, except the values this file names in sections 11 and 12.
 
-**Free to change:** colors, fonts, borders, corner radii, hover, pressed and focus visuals, the window frame color, paddings and margins on the 4 px grid of section 12, the sidebar item height per section 11, and the icon glyphs of section 14 (the C# emoji prefixes of button texts). Every layout change needs an `approved-diffs.md` row before it ships.
+**Free to change:** colors, fonts, borders, corner radii, hover, pressed and focus visuals, the window frame color, paddings and margins on the 4 px grid of section 12, the sidebar item height per section 11, the icon glyphs of section 14 (the C# emoji prefixes of button texts), and button and message texts that are unclear. Every layout or text change records its rule in this file.
 
 ## 2. Direction
 
