@@ -7,10 +7,17 @@ use crate::report::{self, Section};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RowId {
     Notice,
+    Empty,
     Section(usize),
     Device(usize),
     Field(usize, usize),
     More(usize),
+}
+
+impl RowId {
+    pub(crate) fn selectable(self) -> bool {
+        !matches!(self, Self::Notice | Self::Empty)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -112,6 +119,31 @@ impl Table {
         self.notice.is_none()
     }
 
+    pub(crate) fn has_rows(&self) -> bool {
+        self.devices.iter().any(|d| !d.fields.is_empty())
+    }
+
+    pub(crate) fn text_changes(&self) -> usize {
+        self.devices
+            .iter()
+            .flat_map(|d| &d.fields)
+            .filter(|f| f.kind == Kind::Changed)
+            .count()
+    }
+
+    pub(crate) fn set_all(&mut self, on: bool) {
+        let verdicts = self.verdicts();
+        self.all = on;
+        self.filters = [on, on && verdicts, on && verdicts, on];
+    }
+
+    pub(crate) fn set_filter(&mut self, index: usize, on: bool) {
+        self.filters[index] = on && (self.verdicts() || matches!(index, 0 | 3));
+        if !on {
+            self.all = false;
+        }
+    }
+
     pub(super) fn notice(&self) -> Option<&str> {
         self.notice.as_deref()
     }
@@ -128,6 +160,10 @@ impl Table {
             filters: [true, true, false, false],
             shared_list: result.shared_list.clone(),
         };
+        let verdicts = table.verdicts();
+        if !verdicts {
+            table.set_all(true);
+        }
         for entity in &result.entities {
             if table
                 .sections
@@ -152,12 +188,14 @@ impl Table {
             );
             let heading = text::position(old, new, entity.kind);
             row.position = heading.clone();
-            if entity.kind == Kind::Moved {
-                row.position = format!(
-                    "moved {} → {}",
-                    trailing_position(old),
-                    trailing_position(new)
-                );
+            if entity.kind == Kind::Moved && old != new {
+                let number = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+                let (from, to) = (trailing_position(old), trailing_position(new));
+                row.position = if number(from) && number(to) && from != to {
+                    format!("moved {from} → {to}")
+                } else {
+                    format!("moved {old} → {new}")
+                };
             }
             row.kind = entity.kind;
             row.flat = entity.is_header || (left.is_none() && right.is_none());
@@ -172,29 +210,27 @@ impl Table {
                     field.after = f.after.clone().unwrap_or_default();
                     field.kind = f.kind;
                     field.identifier = f.identifier;
-                    field.not_unique = f.not_unique();
+                    field.not_unique = verdicts && f.not_unique();
                     field.weak = f.identifier
                         && !field.not_unique
                         && crate::report::compare::weak::reason(&entity.section, &f.label)
                             .is_some();
-                    field.generic = [
-                        f.known_shared[0]
-                            || f.before
-                                .as_deref()
-                                .is_some_and(crate::report::compare::generic_value),
-                        f.known_shared[1]
-                            || f.after
-                                .as_deref()
-                                .is_some_and(crate::report::compare::generic_value),
-                    ];
+                    if verdicts {
+                        field.generic = [
+                            f.known_shared[0]
+                                || f.before
+                                    .as_deref()
+                                    .is_some_and(crate::report::compare::generic_value),
+                            f.known_shared[1]
+                                || f.after
+                                    .as_deref()
+                                    .is_some_and(crate::report::compare::generic_value),
+                        ];
+                    }
                     field.flat = row.flat;
                     field.line = format!(
                         "{}  {}  {}",
-                        if field.not_unique {
-                            "not unique"
-                        } else {
-                            text::kind_text(f.kind)
-                        },
+                        text::status(&field, verdicts),
                         f.label,
                         if f.kind == Kind::Changed {
                             format!("{}  ->  {}", field.before, field.after)
@@ -218,13 +254,15 @@ impl Table {
                     }
                 }
             }
+            let mut extras = row.extras;
             match row.kind {
-                Kind::Added => row.extras[1] = 1,
-                Kind::Removed => row.extras[2] = 1,
-                Kind::Moved => row.extras[3] = 1,
+                _ if row.flat => {}
+                Kind::Added => extras[1] = 1,
+                Kind::Removed => extras[2] = 1,
+                Kind::Moved => extras[3] = 1,
                 _ => {}
             }
-            for (i, count) in row.extras.iter().enumerate() {
+            for (i, count) in extras.iter().enumerate() {
                 table.extras[i] += count;
                 table.sections[section].row.extras[i] += count;
             }
@@ -351,15 +389,23 @@ impl Table {
                 }
             }
         }
+        if self.rows.iter().all(|r| !r.id.selectable()) {
+            let none = !self.all && !self.filters.contains(&true);
+            self.rows.push(Row::new(
+                RowId::Empty,
+                if none {
+                    text::NO_FILTER
+                } else {
+                    text::NO_MATCH
+                }
+                .to_owned(),
+            ));
+        }
     }
 
     fn folded(&self, device: &Device, field: &Row) -> bool {
         !self.all
-            && !(self.filters[3]
-                && matches!(
-                    device.group.row.kind,
-                    Kind::Added | Kind::Removed | Kind::Moved
-                ))
+            && !(self.filters[3] && device_status(device))
             && !field.not_unique
             && !field.identifier
             && field.kind == Kind::Same
@@ -397,7 +443,8 @@ impl Table {
 
     fn includes(&self, device: &Device, field: &Row) -> bool {
         self.all
-            || (self.filters[3] && matches!(device.group.row.kind, Kind::Added | Kind::Removed | Kind::Moved))
+            || (self.filters[3] && device_status(device))
+            || (self.filters[0] && !self.verdicts() && field.kind == Kind::Changed)
             || (self.filters[2] && field.not_unique)
             || (!field.not_unique && field.identifier && match field.kind {
                 Kind::Changed => self.filters[0],
@@ -467,6 +514,14 @@ impl Table {
     }
 }
 
+fn device_status(device: &Device) -> bool {
+    !device.group.row.flat
+        && matches!(
+            device.group.row.kind,
+            Kind::Added | Kind::Removed | Kind::Moved
+        )
+}
+
 fn tally(fields: &[Row]) -> [usize; 2] {
     let compact = |value: &str| -> String {
         value
@@ -507,13 +562,6 @@ fn tally(fields: &[Row]) -> [usize; 2] {
 }
 
 pub(crate) fn legend(counts: [usize; 2]) -> [String; 3] {
-    if counts == [0; 2] {
-        return [
-            "No identifiers found".to_owned(),
-            String::new(),
-            String::new(),
-        ];
-    }
     [
         format!("{} unchanged", counts[0]),
         " · ".to_owned(),
@@ -580,10 +628,22 @@ mod tests {
         assert!(words.contains("  weak      Product ID"), "{words}");
         assert!(words.contains("  unchanged Machine SID"), "{words}");
         assert!(same.includes(&same.devices[0], &field));
+        let line = |table: &Table, label: &str| {
+            table.devices[0]
+                .fields
+                .iter()
+                .find(|f| f.label == label)
+                .unwrap()
+                .line
+                .clone()
+        };
+        assert!(field.line.starts_with("weak  "), "{}", field.line);
+        assert!(line(&same, "Machine SID").starts_with("unchanged  "));
 
         let changed = table("DESKTOP-7Q3M2KD", "DESKTOP-4HN8TQ1");
         let (field, words) = row(&changed);
         assert!(field.weak && field.kind == Kind::Changed);
+        assert!(field.line.starts_with("changed  "), "{}", field.line);
         assert_eq!(changed.counts, [1, 0]);
         assert_eq!(changed.devices[0].group.row.counts, [1, 0]);
         assert_eq!(changed.sections[0].row.counts, [1, 0]);
@@ -703,6 +763,89 @@ mod tests {
         assert_eq!(statuses.iter().filter(|k| **k == Kind::Changed).count(), 2);
         assert_eq!(statuses.len(), 6);
         assert!(text::verdict(&table).starts_with("Spoof check: 0 of 7 unique IDs changed"));
+    }
+
+    #[test]
+    fn masked_placeholders_compare_as_text_and_never_as_safe() {
+        const GUID: &str = "b27f41e8-902c-4e63-a185-7d36c04982ba";
+        let side = |guid: &str, date: &str, masked: bool| {
+            from_sections(
+                &[Section {
+                    title: "SYSTEM INFORMATION",
+                    body: format!("Machine GUID: {guid}\nInstall Date: {date}\n"),
+                    ids: vec![guid.to_owned()],
+                    ..Section::default()
+                }],
+                masked,
+            )
+        };
+        let pair = |before: &Export, after: &Export| {
+            let result = compare(before, after, Path::new("a"), Path::new("b"));
+            Table::new(&result, before, after)
+        };
+        let build = |guid: &str, masked: bool| {
+            pair(
+                &side(guid, "9/14/2024", masked),
+                &side(guid, "9/15/2024", masked),
+            )
+        };
+        let field = |table: &Table| table.devices[0].fields[0].clone();
+
+        let safe = build("00000000-0000-0000-0000-000000000000", false);
+        assert!(field(&safe).not_unique);
+        assert!(
+            field(&safe).line.starts_with("safe  "),
+            "{}",
+            field(&safe).line
+        );
+
+        let mut masked = build(GUID, true);
+        let row = field(&masked);
+        assert!(!masked.verdicts());
+        assert!(row.identifier && !row.not_unique && row.generic == [false; 2]);
+        assert_eq!(row.kind, Kind::Same);
+        assert!(row.line.starts_with("same  "), "{}", row.line);
+        assert_eq!(masked.extras, [0; 5]);
+        assert!(masked.all);
+        assert_eq!(masked.filters, [true, false, false, true]);
+        assert_eq!(masked.text_changes(), 1);
+        assert!(text::verdict(&masked).ends_with("1 values differ as text"));
+        let date = masked.devices[0]
+            .fields
+            .iter()
+            .find(|f| f.label == "Install Date")
+            .unwrap()
+            .clone();
+        assert!(!date.identifier && date.kind == Kind::Changed);
+        assert!(masked.rows.iter().any(|r| r.id == date.id));
+        let words = text::export(&masked, Path::new("a"), Path::new("b"), &|s| s);
+        assert!(
+            words.contains("Showing: Text changed, Devices, All\r\n"),
+            "{words}"
+        );
+        assert!(words.contains("  changed   Install Date"), "{words}");
+        assert!(words.contains("  same      Machine GUID"), "{words}");
+        assert!(!words.to_lowercase().contains("safe"), "{words}");
+
+        masked.set_filter(1, false);
+        assert!(!masked.all);
+        masked.set_filter(2, true);
+        masked.set_all(true);
+        assert_eq!(masked.filters, [true, false, false, true]);
+        masked.set_all(false);
+        masked.set_filter(3, true);
+        masked.rebuild();
+        assert!(!masked.includes(&masked.devices[0], &row));
+        let ids: Vec<_> = masked.rows.iter().map(|r| r.id).collect();
+        assert_eq!(ids, [RowId::Notice, RowId::Empty]);
+        assert_eq!(masked.rows[1].label, text::NO_MATCH);
+        masked.set_filter(0, true);
+        masked.rebuild();
+        assert!(masked.rows.iter().any(|r| r.id == date.id));
+
+        let removed = pair(&side(GUID, "9/14/2024", false), &from_sections(&[], false));
+        assert_eq!(removed.devices[0].group.row.kind, Kind::Removed);
+        assert_eq!(removed.extras[1..4], [0; 3]);
     }
 
     #[test]

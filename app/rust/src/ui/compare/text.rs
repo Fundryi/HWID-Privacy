@@ -5,6 +5,9 @@ use std::path::Path;
 
 const FIELD_ORDER: [Kind; 4] = [Kind::Changed, Kind::Removed, Kind::Added, Kind::Same];
 const CHIPS: [&str; 4] = ["Changed", "Unchanged", "Safe (not unique)", "Devices"];
+pub(crate) const TEXT_CHANGED: &str = "Text changed";
+pub(crate) const NO_FILTER: &str = "No filter selected.";
+pub(crate) const NO_MATCH: &str = "No rows match the selected filters.";
 
 pub(crate) fn kind_text(kind: Kind) -> &'static str {
     match kind {
@@ -17,7 +20,7 @@ pub(crate) fn kind_text(kind: Kind) -> &'static str {
 }
 
 pub(super) fn position(before: &str, after: &str, kind: Kind) -> String {
-    if kind != Kind::Moved {
+    if kind != Kind::Moved || before == after {
         return if before.is_empty() { after } else { before }.to_owned();
     }
     let prefix = before.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -33,9 +36,17 @@ pub(super) fn position(before: &str, after: &str, kind: Kind) -> String {
 pub(super) fn verdict(table: &Table) -> String {
     let counts = table.counts;
     if !table.verdicts() {
-        "Masked exports: spoof verdict unavailable".to_owned()
+        format!(
+            "Masked exports: spoof verdict unavailable · {} values differ as text",
+            table.text_changes()
+        )
     } else if counts == [0; 2] {
-        "No identifiers found".to_owned()
+        if table.has_rows() {
+            "No comparable unique IDs"
+        } else {
+            "No identifiers found"
+        }
+        .to_owned()
     } else {
         format!(
             "Spoof check: {} of {} unique IDs changed · {} unchanged",
@@ -46,7 +57,7 @@ pub(super) fn verdict(table: &Table) -> String {
     }
 }
 
-fn status(field: &Row, verdicts: bool) -> &'static str {
+pub(crate) fn status(field: &Row, verdicts: bool) -> &'static str {
     if !verdicts {
         kind_text(field.kind)
     } else if field.not_unique {
@@ -85,14 +96,19 @@ pub(super) fn export(
     after_path: &Path,
     mask: &dyn Fn(String) -> String,
 ) -> String {
-    let showing = if table.all {
+    let showing = if table.all && table.verdicts() {
         "All".to_owned()
     } else {
-        CHIPS
+        let mut chips = CHIPS;
+        if !table.verdicts() {
+            chips[0] = TEXT_CHANGED;
+        }
+        chips
             .iter()
             .zip(table.filters)
             .filter(|(_, on)| *on)
             .map(|(chip, _)| *chip)
+            .chain(table.all.then_some("All"))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -122,12 +138,14 @@ fn rows(table: &Table, showing: &str) -> String {
     }
     text.push_str("\r\n");
     if showing.is_empty() {
-        text.push_str("No filter selected.\r\n");
+        text.push_str(NO_FILTER);
+        text.push_str("\r\n");
         return text;
     }
     let selected = table.selected();
     if selected.is_empty() {
-        text.push_str("No rows match the selected filters.\r\n");
+        text.push_str(NO_MATCH);
+        text.push_str("\r\n");
         return text;
     }
     let verdicts = table.verdicts();

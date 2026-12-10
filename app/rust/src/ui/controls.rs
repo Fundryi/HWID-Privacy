@@ -241,6 +241,7 @@ pub struct LabelSpec {
 pub(crate) enum CompareLabel {
     Verdict([usize; 2], bool),
     Legend(Color, bool),
+    Text,
 }
 
 impl LabelSpec {
@@ -2614,10 +2615,13 @@ pub(crate) fn measure(
             }
         }
         Ctl::Label(l) => {
-            if let Some(CompareLabel::Legend(_, _)) = l.compare {
+            if let Some(decoration @ (CompareLabel::Legend(_, _) | CompareLabel::Text)) = &l.compare
+            {
+                let swatch = matches!(decoration, CompareLabel::Legend(_, _));
                 return Size {
                     w: table::paint::width(dc.0, &l.text, font)
-                        + dpi::scale(theme::COMPARE_SWATCH + theme::COMPARE_SWATCH_GAP, dpi),
+                        + i32::from(swatch)
+                            * dpi::scale(theme::COMPARE_SWATCH + theme::COMPARE_SWATCH_GAP, dpi),
                     h: dpi::scale(theme::COMPARE_ROW_HEIGHT, dpi),
                 };
             }

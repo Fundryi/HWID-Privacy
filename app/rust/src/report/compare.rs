@@ -107,16 +107,20 @@ pub fn read(path: &Path) -> Result<Export, ReadError> {
     read_with(path, &SharedList::built_in())
 }
 
+pub fn empty_file(path: &Path) -> ReadError {
+    ReadError::Empty(format!(
+        "No hardware values found in: {}\nSelect a hardware export created by HWID Checker.",
+        path.display()
+    ))
+}
+
 pub fn read_with(path: &Path, list: &SharedList) -> Result<Export, ReadError> {
     if path.file_name().is_some_and(|name| {
         name.to_string_lossy()
             .to_ascii_lowercase()
             .ends_with(".diag.txt")
     }) {
-        return Err(ReadError::Empty(format!(
-            "No hardware values found in: {}",
-            path.display()
-        )));
+        return Err(empty_file(path));
     }
     let text = std::fs::read_to_string(path).map_err(|error| read_error(path, &error))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
@@ -132,10 +136,7 @@ pub fn read_with(path: &Path, list: &SharedList) -> Result<Export, ReadError> {
     if export.sections.iter().all(|section| {
         section.header.rows.is_empty() && section.entities.iter().all(|e| e.rows.is_empty())
     }) {
-        return Err(ReadError::Empty(format!(
-            "No hardware values found in: {}",
-            path.display()
-        )));
+        return Err(empty_file(path));
     }
     Ok(export)
 }

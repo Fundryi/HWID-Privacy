@@ -6,8 +6,9 @@ use super::*;
 use crate::report::compare::Kind as Change;
 use crate::ui::compare::table::{Row, RowId, Table, legend};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetScrollPos, LB_GETTOPINDEX, LB_ITEMFROMPOINT, LB_SETCURSEL, LB_SETHORIZONTALEXTENT,
-    LB_SETTOPINDEX, SB_HORZ,
+    GWL_STYLE, GetScrollInfo, GetScrollPos, GetWindowLongPtrW, LB_GETTOPINDEX, LB_ITEMFROMPOINT,
+    LB_SETCURSEL, LB_SETHORIZONTALEXTENT, LB_SETTOPINDEX, SB_HORZ, SB_THUMBPOSITION, SCROLLINFO,
+    SIF_PAGE, SIF_RANGE, WM_HSCROLL, WS_VSCROLL,
 };
 
 struct WindowDc(HDC, HWND);
@@ -144,7 +145,13 @@ impl TableData {
                 return;
             }
         }
-        let width = client.right;
+        // SAFETY: Reads the style bits of this live list window.
+        let style = unsafe { GetWindowLongPtrW(st.hwnd, GWL_STYLE) } as u32;
+        let width = if style & WS_VSCROLL.0 == 0 {
+            client.right - dpi::metric(SM_CXVSCROLL, st.dpi.get())
+        } else {
+            client.right
+        };
         let field = (width - before - after - status).clamp(
             minimum_field,
             minimum_field.max(dpi::scale(theme::COMPARE_FIELD_WIDTH, st.dpi.get())),
@@ -175,7 +182,10 @@ impl TableData {
     }
 
     fn replace(&self, st: &CtlState, selected: Option<RowId>) {
-        let top = send(st.hwnd, LB_GETTOPINDEX, 0, 0).0.max(0);
+        let top = usize::try_from(send(st.hwnd, LB_GETTOPINDEX, 0, 0).0)
+            .ok()
+            .and_then(|i| self.keys.borrow().get(i).copied());
+        let offset = self.scroll_offset(st.hwnd);
         send(st.hwnd, WM_SETREDRAW, 0, 0);
         send(st.hwnd, LB_RESETCONTENT, 0, 0);
         let model = self.model.borrow();
@@ -193,26 +203,51 @@ impl TableData {
             }
             keys.push(row.id);
         }
-        let mut target = selected;
-        let selected = loop {
-            let Some(id) = target else { break None };
+        let find = |mut target: Option<RowId>| loop {
+            let id = target?;
             if let Some(index) = keys.iter().position(|key| *key == id) {
-                break Some(index);
+                return Some(index);
             }
             target = model.parent(id);
         };
-        send(st.hwnd, LB_SETCURSEL, selected.unwrap_or(0), 0);
-        send(st.hwnd, LB_SETTOPINDEX, top as usize, 0);
+        let selected = find(selected.filter(|id| id.selectable()));
+        let top = find(top).unwrap_or(0);
+        send(st.hwnd, LB_SETCURSEL, selected.unwrap_or(usize::MAX), 0);
+        send(st.hwnd, LB_SETTOPINDEX, top, 0);
         drop(keys);
         drop(model);
         send(st.hwnd, WM_SETREDRAW, 1, 0);
         self.resize(st);
+        self.scroll_to(st.hwnd, offset);
         invalidate(st.hwnd);
+    }
+
+    fn scroll_to(&self, hwnd: HWND, offset: i32) {
+        let mut info = SCROLLINFO {
+            cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_RANGE | SIF_PAGE,
+            ..Default::default()
+        };
+        // SAFETY: Live list window and a writable, sized SCROLLINFO.
+        if unsafe { GetScrollInfo(hwnd, SB_HORZ, &mut info) }.is_err() {
+            return;
+        }
+        let last = (info.nMax - info.nPage as i32 + 1).max(info.nMin);
+        let offset = offset.clamp(info.nMin, last);
+        if offset == self.scroll_offset(hwnd) {
+            return;
+        }
+        send(
+            hwnd,
+            WM_HSCROLL,
+            SB_THUMBPOSITION.0 as usize | ((offset as usize & 0xffff) << 16),
+            0,
+        );
     }
 
     fn activate(&self, st: &CtlState, expand: Option<bool>) {
         if let Some(id) = self.selected(st.hwnd) {
-            if id == RowId::Notice || (matches!(id, RowId::Field(_, _)) && expand != Some(false)) {
+            if !id.selectable() || (matches!(id, RowId::Field(_, _)) && expand != Some(false)) {
                 return;
             }
             let selected = self.model.borrow_mut().activate(id, expand);
@@ -236,12 +271,40 @@ impl TableData {
             return;
         }
         let hit = send(st.hwnd, LB_ITEMFROMPOINT, 0, point.0).0 as u32;
-        if hit >> 16 == 0 && (hit & 0xffff) < self.keys.borrow().len() as u32 {
-            self.activate(st, None);
+        let row = self.keys.borrow().get((hit & 0xffff) as usize).copied();
+        match row {
+            Some(id) if hit >> 16 == 0 && !id.selectable() => {
+                send(st.hwnd, LB_SETCURSEL, usize::MAX, 0);
+            }
+            Some(_) if hit >> 16 == 0 => self.activate(st, None),
+            _ => {}
         }
     }
 
+    fn select_first(&self, hwnd: HWND) {
+        let first = self.keys.borrow().iter().position(|id| id.selectable());
+        if let Some(index) = first {
+            send(hwnd, LB_SETCURSEL, index, 0);
+        }
+    }
+
+    fn skip_unselectable(&self, hwnd: HWND) {
+        let Ok(selected) = usize::try_from(send(hwnd, LB_GETCURSEL, 0, 0).0) else {
+            return;
+        };
+        let keys = self.keys.borrow();
+        if keys.get(selected).is_none_or(|id| id.selectable()) {
+            return;
+        }
+        let next = (selected..keys.len())
+            .chain((0..selected).rev())
+            .find(|&i| keys[i].selectable());
+        drop(keys);
+        send(hwnd, LB_SETCURSEL, next.unwrap_or(usize::MAX), 0);
+    }
+
     pub(super) fn reveal_selection(&self, hwnd: HWND) {
+        self.skip_unselectable(hwnd);
         let selected = send(hwnd, LB_GETCURSEL, 0, 0).0;
         let top = send(hwnd, LB_GETTOPINDEX, 0, 0).0;
         if selected == top && top > 0 && self.sticky(hwnd).is_some() {
@@ -339,9 +402,31 @@ pub(crate) fn table_key(hwnd: HWND, vk: u16) -> bool {
         return true;
     }
     if ctrl_down() {
-        return false;
+        if vk != VK_LEFT.0 && vk != VK_RIGHT.0 {
+            return false;
+        }
+        let step = dpi::scale(theme::COMPARE_HSCROLL_STEP, st.dpi.get());
+        let offset = t.scroll_offset(hwnd);
+        t.scroll_to(
+            hwnd,
+            if vk == VK_LEFT.0 {
+                offset - step
+            } else {
+                offset + step
+            },
+        );
+        return true;
     }
+    let none = send(hwnd, LB_GETCURSEL, 0, 0).0 < 0;
     match vk {
+        key if none
+            && [VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT]
+                .iter()
+                .any(|k| k.0 == key) =>
+        {
+            t.select_first(hwnd);
+            invalidate(hwnd);
+        }
         13 | 32 => t.activate(&st, None),
         key if key == VK_RIGHT.0 => t.activate(&st, Some(true)),
         key if key == VK_LEFT.0 => t.activate(&st, Some(false)),
