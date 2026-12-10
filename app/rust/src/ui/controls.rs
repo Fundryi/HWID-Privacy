@@ -1098,6 +1098,7 @@ struct ButtonData {
     pending: Cell<bool>,
     checked: Cell<bool>,
     fore: Cell<Option<Color>>,
+    badge_font: RefCell<Option<dpi::Font>>,
 }
 
 struct EditData {
@@ -1232,6 +1233,14 @@ pub(crate) fn create(
                 pending: Cell::new(false),
                 checked: Cell::new(false),
                 fore: Cell::new(None),
+                badge_font: RefCell::new(if b.toggle && b.kind == ButtonKind::Sidebar {
+                    Some(dpi::Font::new(
+                        theme::icon_font(theme::TOOLS_BADGE_PX),
+                        dpi,
+                    )?)
+                } else {
+                    None
+                }),
             }),
         ),
         Ctl::Label(l) => (
@@ -1709,12 +1718,7 @@ impl CtlState {
         let hover = enabled && b.hover.get();
         let checked = b.checked.get();
         let container = self.back.get();
-        let look = if spec.kind == ButtonKind::Sidebar && spec.toggle {
-            ButtonKind::Outline
-        } else {
-            spec.kind
-        };
-        let (fill_color, text_color, border) = match look {
+        let (fill_color, text_color, border) = match spec.kind {
             ButtonKind::Primary => (
                 if !enabled {
                     theme::DISABLED_BUTTON
@@ -1850,7 +1854,7 @@ impl CtlState {
                     align_flags(spec.align) | DT_WORDBREAK | DT_EDITCONTROL
                 };
             let font = self.font.get();
-            let icon = if checked && spec.toggle {
+            let icon = if checked && spec.toggle && spec.kind != ButtonKind::Sidebar {
                 Some(theme::glyph::CHECK_MARK)
             } else {
                 spec.icon
@@ -1884,6 +1888,28 @@ impl CtlState {
                     h: icon_px,
                 };
                 draw_glyph(hdc, glyph, self.icon_font.get(), icon_rect, text_color);
+                if let Some(font) = b.badge_font.borrow().as_ref() {
+                    let size = dpi::scale(theme::TOOLS_BADGE_PX, dpi);
+                    let offset = dpi::scale(theme::TOOLS_BADGE_OFFSET, dpi);
+                    let badge = Rect {
+                        x: icon_rect.right() - size + offset,
+                        y: icon_rect.bottom() - size + offset,
+                        w: size,
+                        h: size,
+                    };
+                    fill(hdc, badge, fill_color);
+                    draw_glyph(
+                        hdc,
+                        if checked {
+                            theme::glyph::CHECK_MARK
+                        } else {
+                            theme::glyph::CANCEL
+                        },
+                        font.handle(),
+                        badge,
+                        text_color,
+                    );
+                }
                 max_bounds.x = block.x + icon_w;
                 max_bounds.w = (block.right() - max_bounds.x).max(1);
             } else {
@@ -2734,6 +2760,14 @@ pub(crate) fn apply_dpi(hwnd: HWND, font: HFONT, icon_font: HFONT, padding: Pad,
         }
         if let Data::Table(t) = &st.data {
             t.apply_dpi(dpi);
+        }
+        if let Data::Button(b) = &st.data
+            && b.badge_font.borrow().is_some()
+        {
+            match dpi::Font::new(theme::icon_font(theme::TOOLS_BADGE_PX), dpi) {
+                Ok(font) => *b.badge_font.borrow_mut() = Some(font),
+                Err(error) => win::record(error),
+            }
         }
         // The form invalidates after the DPI layout; avoid drawing halfway through re-fonting.
         // (The edit subclass re-applies its margins and scroll bars on WM_SETFONT.)

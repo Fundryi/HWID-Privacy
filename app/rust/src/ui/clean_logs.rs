@@ -27,7 +27,6 @@ const ACTION_PANEL: u16 = 4;
 const UPDATE_TIMER: usize = 1;
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
 const ADMIN_TEXT: &str = "This operation requires administrative privileges. Please run the application as administrator.";
-const START_TEXT: &str = "Clear the Windows event logs now? Cleared logs cannot be restored.";
 const STOP_TEXT: &str = "Log cleaning is still running. Stop it and close this window? Logs that were already cleared stay cleared.";
 const STOP_UNCONFIRMED: &str = "\r\nStopping could not be confirmed after 10 seconds. A log may still be clearing in the background. You can close this window.\r\n";
 
@@ -59,16 +58,6 @@ pub fn show(owner: HWND) {
             Buttons::Ok,
             Icon::Warning,
         );
-        return;
-    }
-    if msgbox::show(
-        owner,
-        START_TEXT,
-        "Confirm Log Cleaning",
-        Buttons::YesNoDefaultNo,
-        Icon::Warning,
-    ) != Answer::Yes
-    {
         return;
     }
     if let Err(error) = run(owner, eventlog::clean) {

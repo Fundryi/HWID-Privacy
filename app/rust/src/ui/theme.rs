@@ -469,6 +469,10 @@ pub const COMPARE_PAIR_PADDING: i32 = 8;
 pub const TOOLS_DIVIDER_MARGIN: Pad = pad(12, 8, FIND_RING_ROOM, 8);
 /// Legacy sidebar trailing-check inset (kept for public API compatibility).
 pub const TOOLS_CHECK_INSET: i32 = 12;
+/// Size of the check/X badge on the sidebar toggle's leading icon.
+pub const TOOLS_BADGE_PX: i32 = 8;
+/// Badge extends this far beyond the icon's lower-right corner, into its existing gap.
+pub const TOOLS_BADGE_OFFSET: i32 = 2;
 /// Tools use the section item inset.
 pub const TOOLS_ROW_PADDING: Pad = SECTION_BUTTON_PADDING;
 pub const TOOLS_ROW_MARGIN: Pad = pad(12, 0, FIND_RING_ROOM, 0);

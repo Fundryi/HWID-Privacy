@@ -60,11 +60,6 @@ const OLD_VIEW_TEXT: &str = "Old View";
 const OLD_VIEW_LOADING: &str = "Loading...";
 const LOADING_TEXT: &str = "Loading hardware information...";
 const LOAD_ERROR: &str = "Error loading hardware information";
-const UPDATES_CAPTIONS: [&str; 3] = [
-    update_progress::UPDATES_TEXT,
-    update_progress::CHECKING_TEXT,
-    update_progress::UPDATE_AVAILABLE_TEXT,
-];
 // C# parity: SectionedViewForm.cs:251-271, left to right. The C# emoji prefixes are icon-font
 // glyphs here (DESIGN.md 14).
 const FOOTER_BUTTONS: [(u16, &str, char); 6] = [
@@ -96,7 +91,6 @@ struct State {
     /// Sections collected so far by the newest load (the loading counter).
     collected: Cell<usize>,
     sidebar_items: Cell<(u32, i32)>,
-    updates_width: Cell<(u32, i32)>,
     find: RefCell<Option<Rc<super::find::Find>>>,
     usable: Cell<bool>,
     previous: RefCell<Vec<Section>>,
@@ -944,23 +938,6 @@ fn responsive(form: &Form, state: &State, client: Size) {
                 items
             }
         };
-        let updates_w = match state.updates_width.get() {
-            (cached, w) if cached == dpi => w,
-            _ => {
-                let w = t.find(UPDATES).map_or(0, |node| {
-                    UPDATES_CAPTIONS
-                        .iter()
-                        .map(|text| button_need(node, Some(text), dpi))
-                        .max()
-                        .unwrap_or(0)
-                });
-                state.updates_width.set((dpi, w));
-                w
-            }
-        };
-        if let Some(updates) = t.find_mut(UPDATES) {
-            updates.min.w = updates.min.w.max(updates_w);
-        }
         let footer_h = t
             .find(FOOTER)
             .map_or(0, |footer| footer_height(form, footer, client.w, dpi));

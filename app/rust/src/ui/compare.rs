@@ -278,26 +278,17 @@ fn show_result(
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let last_dpi = Cell::new(0);
-    let reserved_dpi = Cell::new(0);
     window::run_modal(owner, spec, nodes, move |form, event| {
         match &event {
             Event::Created => {
                 form.relayout();
-                if live.is_some() {
-                    reserve_old_copies(form, &reserved_dpi);
-                }
                 place_shared_list(form, form.client_size(), &last_dpi);
                 form.relayout();
                 if live.is_some() {
                     form.set_enabled(OLD_COPIES, table.borrow().has_lost_ids());
                 }
             }
-            Event::Resize { client, .. } => {
-                if live.is_some() {
-                    reserve_old_copies(form, &reserved_dpi);
-                }
-                place_shared_list(form, *client, &last_dpi);
-            }
+            Event::Resize { client, .. } => place_shared_list(form, *client, &last_dpi),
             Event::Click(OLD_COPIES) => {
                 if let Some(live) = &live {
                     search_old_copies(form, live.clone(), before_path.clone(), cancel.clone());
@@ -335,6 +326,7 @@ fn search_old_copies(form: &Form, live: Arc<Live>, before: PathBuf, cancel: Arc<
     };
     form.set_text(OLD_COPIES, "Searching...");
     form.set_enabled(OLD_COPIES, false);
+    form.relayout();
     let spawned = std::thread::Builder::new()
         .name("old copies".to_owned())
         .spawn(move || {
@@ -347,36 +339,13 @@ fn search_old_copies(form: &Form, live: Arc<Live>, before: PathBuf, cancel: Arc<
     if let Err(error) = spawned {
         form.set_text(OLD_COPIES, "Old copies");
         form.set_enabled(OLD_COPIES, true);
+        form.relayout();
         window::show_error(
             form.hwnd(),
             &win::Error::msg("thread::spawn", error.to_string()).to_string(),
             "Old Copies Error",
         );
     }
-}
-
-fn reserve_old_copies(form: &Form, reserved: &Cell<u32>) {
-    let dpi = form.dpi();
-    if reserved.replace(dpi) == dpi {
-        return;
-    }
-    let set_min = |w: i32| {
-        form.with_tree(|t| {
-            if let Some(node) = t.find_mut(OLD_COPIES) {
-                node.min.w = w;
-            }
-        });
-    };
-    let current = form.text(OLD_COPIES);
-    let mut widest = form.scale(theme::COPY_BUTTON_SIZE.w);
-    set_min(widest);
-    for caption in ["Old copies", "Searching..."] {
-        form.set_text(OLD_COPIES, caption);
-        let w = form.with_tree(|t| t.find(OLD_COPIES).map(|node| node.bounds.w));
-        widest = widest.max(w.flatten().unwrap_or(0));
-    }
-    set_min(widest);
-    form.set_text(OLD_COPIES, &current);
 }
 
 struct OldCopiesResult(Result<report::old_copies::OldCopies, String>);
@@ -391,6 +360,7 @@ fn old_copies_result(
     let OldCopiesResult(result) = value.downcast_ref::<OldCopiesResult>()?;
     form.set_text(OLD_COPIES, "Old copies");
     form.set_enabled(OLD_COPIES, true);
+    form.relayout();
     Some(result.clone())
 }
 
