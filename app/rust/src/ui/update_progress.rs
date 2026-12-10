@@ -20,7 +20,8 @@ use windows::Win32::Foundation::HWND;
 // icon-font glyph, DESIGN.md 14).
 /// The Updates button text at rest.
 pub const UPDATES_TEXT: &str = "Updates";
-const CHECKING_TEXT: &str = "Checking...";
+pub const CHECKING_TEXT: &str = "Checking...";
+pub const UPDATE_AVAILABLE_TEXT: &str = "Update available";
 const PROMPT: &str = "A new version is available. Do you want to update now?\n\n\
                       The application will restart after the update.";
 const READY_TEXT: &str = "Update downloaded";
@@ -79,7 +80,7 @@ pub fn check_on_start(owner: Form, button: u16) {
                         {
                             *state.pending.borrow_mut() = Some(downloaded);
                             owner.set_button_fore(button, Some(theme::INFO));
-                            owner.set_text(button, "Update available");
+                            owner.set_text(button, UPDATE_AVAILABLE_TEXT);
                         }
                         Ok(_) => {} // Up to date, or the manual flow won; release the bytes.
                         Err(error) => win::record(win::Error::msg("Update check (start)", error)),

@@ -7,7 +7,7 @@ use super::window::{Event, FindKey, Form};
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::Win32::UI::Controls::{EM_GETSEL, EM_SCROLLCARET, EM_SETSEL};
+use windows::Win32::UI::Controls::{EM_GETSEL, EM_SCROLLCARET, EM_SETCUEBANNER, EM_SETSEL};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SendMessageW};
 
 // A reserved range, separate from section ids (100..114) and each form's own controls.
@@ -28,13 +28,27 @@ pub(super) fn all_sections_bar() -> Node {
     make_bar(true)
 }
 
+const SCOPE_CAPTIONS: [&str; 2] = ["All sections", "This section"];
+
+fn scope_cue(all: bool) -> &'static str {
+    if all {
+        "Find in all sections"
+    } else {
+        "Find in this section"
+    }
+}
+
 fn make_bar(all_sections: bool) -> Node {
     let input = Node::leaf(
         QUERY,
         Ctl::Edit(
             EditSpec::new(theme::FIND_EDIT_FONT, theme::TEXT, theme::CARD)
                 .single_line()
-                .cue("Find"),
+                .cue(if all_sections {
+                    scope_cue(true)
+                } else {
+                    "Find"
+                }),
         ),
     )
     .fill()
@@ -121,7 +135,7 @@ fn make_bar(all_sections: bool) -> Node {
                 Node::leaf(
                     ALL_SECTIONS,
                     Ctl::Button(
-                        ButtonSpec::outline("All sections")
+                        ButtonSpec::outline(SCOPE_CAPTIONS[0])
                             .icon(glyph::LIST)
                             .toggle(),
                     ),
@@ -156,6 +170,8 @@ pub(super) struct Find {
     sections: Option<(SectionSource, ShowSection)>,
     snapshot: RefCell<(usize, Vec<String>)>,
     searching: Cell<bool>,
+    replaced: Cell<bool>,
+    scope_width: Cell<(u32, i32)>,
 }
 
 impl Find {
@@ -167,7 +183,22 @@ impl Find {
             sections: None,
             snapshot: RefCell::new((0, Vec::new())),
             searching: Cell::new(false),
+            replaced: Cell::new(false),
+            scope_width: Cell::new((0, 0)),
         }
+    }
+
+    pub(super) fn replaced(&self) {
+        self.replaced.set(true);
+    }
+
+    pub(super) fn sync(&self, form: &Form, restart: bool) {
+        if restart {
+            *self.snapshot.borrow_mut() = (0, Vec::new());
+            self.text.borrow_mut().clear();
+        }
+        self.replaced.set(true);
+        self.refresh(form);
     }
 
     pub(super) fn with_sections(
@@ -210,7 +241,27 @@ impl Find {
                 // sums drifts by a pixel (for example the Old View's -1 margin at 137 DPI).
                 // The kit lays out after this event, so this adds no layout pass.
                 let gap = form.scale(theme::FIND_GAP);
+                let dpi = form.dpi();
                 form.with_tree(|tree| {
+                    if let Some(scope) = tree.find(ALL_SECTIONS) {
+                        let width = match self.scope_width.get() {
+                            (cached, width) if cached == dpi => width,
+                            _ => {
+                                let width = SCOPE_CAPTIONS
+                                    .iter()
+                                    .map(|text| {
+                                        super::main_window::button_need(scope, Some(text), dpi)
+                                    })
+                                    .max()
+                                    .unwrap_or(0);
+                                self.scope_width.set((dpi, width));
+                                width
+                            }
+                        };
+                        if let Some(scope) = tree.find_mut(ALL_SECTIONS) {
+                            scope.min.w = scope.min.w.max(width);
+                        }
+                    }
                     let Some(well_margin) = tree.find(self.well).map(|well| well.margin) else {
                         return;
                     };
@@ -230,10 +281,8 @@ impl Find {
             Event::Click(NEXT) => self.search(form, Direction::Next),
             Event::Click(CLOSE) => self.close(form),
             Event::Toggled(ALL_SECTIONS, on) => {
-                form.set_text(
-                    ALL_SECTIONS,
-                    if on { "All sections" } else { "This section" },
-                );
+                form.set_text(ALL_SECTIONS, SCOPE_CAPTIONS[usize::from(!on)]);
+                set_cue(form, scope_cue(on));
                 self.search(form, Direction::Current);
             }
             _ => return false,
@@ -289,8 +338,10 @@ impl Find {
         if self.searching.get() {
             return;
         }
+        let replaced = self.replaced.replace(false);
         if !self.available(form) {
             *self.snapshot.borrow_mut() = (0, Vec::new());
+            self.text.borrow_mut().clear();
             return;
         }
         if self.shown(form)
@@ -306,10 +357,12 @@ impl Find {
                     Direction::Top
                 };
                 self.search(form, direction);
+            } else if replaced {
+                self.search(form, Direction::Current);
             }
         } else if self.shown(form) {
             let text = form.text(self.well);
-            if *self.text.borrow() != text {
+            if replaced || *self.text.borrow() != text {
                 *self.text.borrow_mut() = text;
                 self.search(form, Direction::Top);
             }
@@ -449,6 +502,21 @@ fn selection(form: &Form, id: u16) -> Range<usize> {
         }
     }
     start as usize..end as usize
+}
+
+fn set_cue(form: &Form, text: &str) {
+    if let Some(input) = form.control(QUERY) {
+        let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        // SAFETY: Synchronous message; `wide` is a NUL-terminated buffer that outlives the call.
+        unsafe {
+            SendMessageW(
+                input,
+                EM_SETCUEBANNER,
+                Some(WPARAM(1)),
+                Some(LPARAM(wide.as_ptr() as isize)),
+            );
+        }
+    }
 }
 
 fn select(form: &Form, id: u16, range: Range<usize>, scroll: bool) {

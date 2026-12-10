@@ -21,24 +21,19 @@ pub fn show(owner: HWND, mask: bool, options: hw::CollectionOptions) {
     // C# parity: SectionedViewForm.cs:833 collects again instead of showing the main snapshot.
     let report = match collect(owner, mask, options) {
         Some(Ok(report)) => report,
-        Some(Err(error)) => return debug_error(owner, &error),
+        Some(Err(error)) => {
+            return old_view_error(owner, &format!("Could not collect the raw report: {error}"));
+        }
         // The owner closed (or the app quit) while collecting: nothing is left to show on.
         None => return,
     };
     if let Err(error) = show_text(owner, TITLE, report) {
-        debug_error(owner, &error.to_string());
+        old_view_error(owner, &format!("Could not open Old View: {error}"));
     }
 }
 
-fn debug_error(owner: HWND, error: &str) {
-    // C# parity: SectionedViewForm.cs:862.
-    msgbox::show(
-        owner,
-        &format!("Debug error: {error}"),
-        "Debug Error",
-        Buttons::Ok,
-        Icon::Error,
-    );
+fn old_view_error(owner: HWND, text: &str) {
+    msgbox::show(owner, text, "Old View Error", Buttons::Ok, Icon::Error);
 }
 
 /// Collects on a worker while the UI keeps running (C# `await`); `None` when the owner is gone.

@@ -356,6 +356,8 @@ pub mod glyph {
     pub const BLUETOOTH: char = '\u{E702}';
     /// `Network`: ARP INFO/CACHE.
     pub const NETWORK: char = '\u{E968}';
+    pub const POWER_BUTTON: char = '\u{E7E8}';
+    pub const BATTERY: char = '\u{E83F}';
     /// `List`: any other section.
     pub const LIST: char = '\u{EA37}';
     /// `Refresh`: Refresh.
@@ -444,34 +446,30 @@ pub const SIDEBAR_ITEM_INSET: i32 = 12;
 /// Sidebar title label height.
 pub const SIDEBAR_TITLE_HEIGHT: i32 = 34;
 /// Sidebar title label margin.
-pub const SIDEBAR_TITLE_MARGIN: Pad = pad(12, 0, 12, 0);
+pub const SIDEBAR_TITLE_MARGIN: Pad =
+    pad(SECTION_BUTTON_MARGIN.l + SECTION_BUTTON_PADDING.l, 0, 12, 0);
 /// Sidebar subtitle label height.
 pub const SIDEBAR_SUBTITLE_HEIGHT: i32 = 20;
 /// Sidebar subtitle label margin.
-pub const SIDEBAR_SUBTITLE_MARGIN: Pad = pad(12, 0, 12, 8);
+pub const SIDEBAR_SUBTITLE_MARGIN: Pad = pad(SIDEBAR_TITLE_MARGIN.l, 0, 12, 8);
 /// Sidebar section button height (tier A).
 pub const SECTION_BUTTON_HEIGHT: i32 = 42;
 /// Sidebar section button padding.
 pub const SECTION_BUTTON_PADDING: Pad = pad(12, 0, 0, 0);
 /// Fixed sidebar tools row height.
 pub const TOOLS_ROW_HEIGHT: i32 = 28;
-/// Gap between the two tools rows.
-pub const TOOLS_ROW_GAP: i32 = 2;
+pub const TOOLS_ROW_GAP: i32 = 4;
 /// Gap between the two compare outline actions (C2b).
 pub const TOOLS_SPLIT_GAP: i32 = 4;
 /// Minimum horizontal text inset for the compare pair.
 pub const COMPARE_PAIR_PADDING: i32 = 8;
 /// Divider inset and gaps; its stroke stays one device pixel.
-pub const TOOLS_DIVIDER_MARGIN: Pad = pad(12, 8, 12, 8);
+pub const TOOLS_DIVIDER_MARGIN: Pad = pad(12, 8, FIND_RING_ROOM, 8);
 /// Legacy sidebar trailing-check inset (kept for public API compatibility).
 pub const TOOLS_CHECK_INSET: i32 = 12;
 /// Tools use the section item inset.
 pub const TOOLS_ROW_PADDING: Pad = SECTION_BUTTON_PADDING;
-/// Tools row outer margins match the section items, without a bottom gap.
-pub const TOOLS_ROW_MARGIN: Pad = pad(12, 0, 12, 0);
-/// Tools block height excluding its one-device-pixel divider (75 total at 96 DPI).
-pub const TOOLS_BLOCK_CONTENT: i32 =
-    2 * TOOLS_ROW_HEIGHT + TOOLS_ROW_GAP + TOOLS_DIVIDER_MARGIN.t + TOOLS_DIVIDER_MARGIN.b;
+pub const TOOLS_ROW_MARGIN: Pad = pad(12, 0, FIND_RING_ROOM, 0);
 /// Find bar row height.
 pub const FIND_BAR_HEIGHT: i32 = 28;
 /// Room a focus ring needs outside a control: its offset plus its stroke.
@@ -494,10 +492,10 @@ pub const CONTENT_PANE_PADDING: Pad = pad(
     CONTENT_PADDING.l - FIND_RING_ROOM,
     CONTENT_PADDING.t,
     CONTENT_PADDING.r - FIND_RING_ROOM,
-    CONTENT_PADDING.b,
+    0,
 );
 /// See `CONTENT_PANE_PADDING`.
-pub const CONTENT_TABLE_PADDING: Pad = pad(FIND_RING_ROOM, 0, FIND_RING_ROOM, 0);
+pub const CONTENT_TABLE_PADDING: Pad = pad(FIND_RING_ROOM, 0, FIND_RING_ROOM, FIND_RING_ROOM);
 /// Minimum input width.
 pub const FIND_EDIT_MIN_WIDTH: i32 = 160;
 /// Minimum match-count width.
@@ -591,8 +589,7 @@ pub struct SidebarTier {
     /// Whether the `{n} sections` subtitle is shown.
     pub subtitle: bool,
 }
-/// Tier A (default), B, C, D, E in order; the last tier is the floor before a scrollbar.
-pub const SIDEBAR_TIERS: [SidebarTier; 5] = [
+pub const SIDEBAR_TIERS: [SidebarTier; 6] = [
     SidebarTier {
         item: 42,
         gap: 4,
@@ -628,6 +625,13 @@ pub const SIDEBAR_TIERS: [SidebarTier; 5] = [
         title_gap: 4,
         subtitle: false,
     },
+    SidebarTier {
+        item: 26,
+        gap: 2,
+        title: 0,
+        title_gap: 0,
+        subtitle: false,
+    },
 ];
 /// Content panel padding.
 pub const CONTENT_PADDING: Pad = all(12);
@@ -644,11 +648,15 @@ pub const SECTION_META_HEIGHT: i32 = 18;
 /// `Copy` button minimum size in the section header (auto-sized to its icon and text).
 pub const COPY_BUTTON_SIZE: Size = size(72, 28);
 /// Footer button panel padding.
-pub const FOOTER_PADDING: Pad = pad(12, 8, 12, 8);
+pub const FOOTER_PADDING: Pad = pad(
+    DEFAULT_MARGIN.l + SECTION_BUTTON_MARGIN.l,
+    8 - FOOTER_ROW_GAP,
+    12,
+    8,
+);
 /// Footer button minimum size.
 pub const FOOTER_BUTTON_MIN: Size = size(120, 34);
-/// Footer button margin (one row); the bottom margin returns only when the footer wraps.
-pub const FOOTER_BUTTON_MARGIN: Pad = pad(0, 0, 8, 0);
+pub const FOOTER_BUTTON_MARGIN: Pad = pad(0, FOOTER_ROW_GAP, 8, 0);
 /// Gap between wrapped footer rows.
 pub const FOOTER_ROW_GAP: i32 = 8;
 /// Parent-painted inner padding on all four sides of every well and checked list.

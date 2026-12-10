@@ -5,7 +5,7 @@
 //! (OPT-4). Each load has an id, so only the newest load's result is applied (F26, AD-41).
 
 use super::controls::{ButtonSpec, Ctl, EditSpec, LabelSpec};
-use super::layout::{Anchor, FlowDir, Kind, Node, Size, Track};
+use super::layout::{Anchor, FlowDir, Kind, Node, Pad, Size, Track};
 use super::msgbox::{self, Buttons, Icon};
 use super::theme::glyph;
 use super::window::{self, Event, Form, FormSpec, StartPosition, WindowSize};
@@ -44,8 +44,8 @@ const CONTENT_PANE: u16 = 19;
 const STARTUP_UPDATES: u16 = 26;
 const COMPARE_EXPORTS: u16 = 27;
 const COMPARE_NOW: u16 = 29;
-const COMPARE_PAIR: u16 = 30;
 const DEEP_INFORMATION: u16 = 31;
+const HEADER_CARD: u16 = 32;
 const REFRESH: u16 = 20;
 const EXPORT: u16 = 21;
 const CLEAN_DEVICES: u16 = 22;
@@ -59,6 +59,12 @@ const SPIN_TIMER: usize = 1;
 const OLD_VIEW_TEXT: &str = "Old View";
 const OLD_VIEW_LOADING: &str = "Loading...";
 const LOADING_TEXT: &str = "Loading hardware information...";
+const LOAD_ERROR: &str = "Error loading hardware information";
+const UPDATES_CAPTIONS: [&str; 3] = [
+    update_progress::UPDATES_TEXT,
+    update_progress::CHECKING_TEXT,
+    update_progress::UPDATE_AVAILABLE_TEXT,
+];
 // C# parity: SectionedViewForm.cs:251-271, left to right. The C# emoji prefixes are icon-font
 // glyphs here (DESIGN.md 14).
 const FOOTER_BUTTONS: [(u16, &str, char); 6] = [
@@ -89,9 +95,11 @@ struct State {
     load: Cell<u64>,
     /// Sections collected so far by the newest load (the loading counter).
     collected: Cell<usize>,
-    /// DPI of the last layout the footer bounds belong to (0 = none yet).
-    layout_dpi: Cell<u32>,
     sidebar_items: Cell<(u32, i32)>,
+    updates_width: Cell<(u32, i32)>,
+    find: RefCell<Option<Rc<super::find::Find>>>,
+    usable: Cell<bool>,
+    previous: RefCell<Vec<Section>>,
     settings: RefCell<settings::Settings>,
     mask: Cell<bool>,
     loading: Cell<bool>,
@@ -128,26 +136,30 @@ fn parts() -> (FormSpec, Vec<Node>, Handler) {
     spec.start = StartPosition::CenterScreen;
     spec.maximize_if_too_big = true; // AD-38
     let state = Rc::new(State::default());
-    let source = Rc::clone(&state);
-    let target = Rc::clone(&state);
-    let find = super::find::Find::with_sections(
+    let source = Rc::downgrade(&state);
+    let target = Rc::downgrade(&state);
+    let find = Rc::new(super::find::Find::with_sections(
         CONTENT,
         move || {
-            (
-                source.active.get(),
-                source
-                    .sections
-                    .borrow()
-                    .iter()
-                    .map(|section| displayed_content(section, source.mask.get()))
-                    .collect(),
-            )
+            let Some(source) = source.upgrade() else {
+                return (0, Vec::new());
+            };
+            let texts = source
+                .sections
+                .borrow()
+                .iter()
+                .map(|section| displayed_content(section, source.mask.get()))
+                .collect();
+            (source.active.get(), texts)
         },
         move |form, index| {
-            highlight(form, &target, index);
-            show_section(form, &target, index);
+            if let Some(target) = target.upgrade() {
+                highlight(form, &target, index);
+                show_section(form, &target, index);
+            }
         },
-    );
+    ));
+    *state.find.borrow_mut() = Some(Rc::clone(&find));
     let handling = Cell::new(false);
     let handler = move |form: &Form, event: Event| {
         let outer = !handling.replace(true);
@@ -243,12 +255,13 @@ fn on_click(form: &Form, state: &State, id: u16) {
             let load = begin_load(form, state);
             spawn_load(form, state, load, true);
         }
-        EXPORT => export(form, state),
-        COPY => {
+        EXPORT if state.usable.get() => export(form, state),
+        COPY if state.usable.get() => {
             if let Some(edit) = form.control(CONTENT) {
                 super::controls::copy_text(form.hwnd(), &super::controls::text(edit));
             }
         }
+        EXPORT | COPY => {}
         COMPARE_EXPORTS | COMPARE_NOW => compare_exports(form, state, id),
         // The frozen dialogs report their own errors; a panic in one reaches the kit's handler
         // boundary (AD-42) instead of C#'s `Error opening ...` boxes.
@@ -276,7 +289,7 @@ fn on_click(form: &Form, state: &State, id: u16) {
 
 // Step 2d owns the picker, worker and modal result flow.
 fn compare_exports(form: &Form, state: &State, button: u16) {
-    if state.comparing.get().is_some() || (button == COMPARE_NOW && state.loading.get()) {
+    if state.comparing.get().is_some() || (button == COMPARE_NOW && !state.usable.get()) {
         return;
     }
     // Snapshot before opening the picker; release the borrow before its nested message pump.
@@ -307,7 +320,7 @@ fn compare_buttons(form: &Form, state: &State) {
         set_button_text(
             form,
             id,
-            state.comparing.get().is_none() && (id != COMPARE_NOW || !state.loading.get()),
+            state.comparing.get().is_none() && (id != COMPARE_NOW || state.usable.get()),
             text,
         );
     }
@@ -419,7 +432,11 @@ fn begin_load(form: &Form, state: &State) -> u64 {
     state.load.set(load);
     state.collected.set(0);
     state.loading.set(true);
+    if state.usable.replace(false) {
+        *state.previous.borrow_mut() = std::mem::take(&mut *state.sections.borrow_mut());
+    }
     compare_buttons(form, state);
+    report_actions(form, state);
     // C# parity: SectionedViewForm.cs:506-527 (placeholders from GetAvailableSections, sidebar
     // rebuilt, first section shown and highlighted).
     *state.sections.borrow_mut() = hw::PROVIDERS
@@ -478,8 +495,8 @@ fn spawn_load(form: &Form, state: &State, load: u64, refresh: bool) {
 
 fn finish_load(form: &Form, state: &State, refresh: bool, result: Result<Vec<Section>, String>) {
     state.loading.set(false);
-    compare_buttons(form, state);
-    match result {
+    let previous = std::mem::take(&mut *state.previous.borrow_mut());
+    let failure = match result {
         Ok(fresh) => {
             for section in state.sections.borrow_mut().iter_mut() {
                 // C# parity: SectionedViewForm.cs:554-567 matches titles OrdinalIgnoreCase; a
@@ -493,35 +510,71 @@ fn finish_load(form: &Form, state: &State, refresh: bool, result: Result<Vec<Sec
                         ..Section::default()
                     });
             }
-            set_loading(form, false);
-            show_section(form, state, state.active.get());
+            None
+        }
+        Err(error) => {
+            let kept = !previous.is_empty();
+            if kept {
+                *state.sections.borrow_mut() = previous;
+            } else {
+                for section in state.sections.borrow_mut().iter_mut() {
+                    section.body = format!("{LOAD_ERROR}: {error}");
+                }
+            }
+            Some((error, kept))
+        }
+    };
+    state
+        .usable
+        .set(failure.as_ref().is_none_or(|(_, kept)| *kept));
+    compare_buttons(form, state);
+    report_actions(form, state);
+    set_loading(form, false);
+    show_section(form, state, state.active.get());
+    sync_find(form, state, failure.is_none());
+    match failure {
+        None => {
             if startup_jobs_due(state, refresh) {
                 paint_now(form);
                 start_startup_jobs(form, state);
             }
+            if refresh {
+                msgbox::show(
+                    active_window(),
+                    "Hardware data refreshed successfully!",
+                    "Refresh",
+                    Buttons::Ok,
+                    Icon::Information,
+                );
+            }
         }
-        Err(error) => {
-            // C# parity: SectionedViewForm.cs:599-603; the bodies stay `Loading...`.
-            set_loading(form, false);
+        Some((error, kept)) => {
+            let kept = if kept {
+                "\nThe previous report is still shown."
+            } else {
+                ""
+            };
             msgbox::show(
                 active_window(),
-                &format!("Error loading hardware information: {error}"),
+                &format!("{LOAD_ERROR}: {error}{kept}"),
                 "Error",
                 Buttons::Ok,
                 Icon::Error,
             );
         }
     }
-    if refresh {
-        // C# parity: SectionedViewForm.cs:689 shows this even after the error box.
-        msgbox::show(
-            active_window(),
-            "Hardware data refreshed successfully!",
-            "Refresh",
-            Buttons::Ok,
-            Icon::Information,
-        );
+}
+
+fn sync_find(form: &Form, state: &State, restart: bool) {
+    let find = state.find.borrow().clone();
+    if let Some(find) = find {
+        find.sync(form, restart);
     }
+}
+
+fn report_actions(form: &Form, state: &State) {
+    form.set_enabled(EXPORT, state.usable.get());
+    form.set_enabled(COPY, state.usable.get());
 }
 
 /// Shows a failed update replacement from the previous run (WP-13 marker, AD-34).
@@ -562,20 +615,21 @@ fn set_loading(form: &Form, show: bool) {
     }
 }
 
-/// The status color of the section meta line (DESIGN.md 3 status map applied to the body).
-fn meta_color(body: &str) -> theme::Color {
+fn meta_state(body: &str) -> (theme::Color, Option<&'static str>) {
     if body == "Loading..." {
-        theme::INFO
+        (theme::INFO, Some("loading"))
+    } else if body.starts_with(LOAD_ERROR) {
+        (theme::DANGER, Some("not loaded"))
     } else if body.lines().any(|l| l.starts_with("Error retrieving")) {
-        theme::DANGER
-    } else if body == "No data available"
-        || body.lines().any(|l| {
-            l.contains("Unavailable (") || l.starts_with("Error:") || l.starts_with("Error in")
-        })
-    {
-        theme::WARNING
+        (theme::DANGER, Some("some values failed"))
+    } else if body == "No data available" {
+        (theme::WARNING, Some("no data"))
+    } else if body.lines().any(|l| {
+        l.contains("Unavailable (") || l.starts_with("Error:") || l.starts_with("Error in")
+    }) {
+        (theme::WARNING, Some("partly unavailable"))
     } else {
-        theme::MUTED_TEXT
+        (theme::MUTED_TEXT, None)
     }
 }
 
@@ -596,11 +650,20 @@ fn show_section(form: &Form, state: &State, index: usize) {
             sections.len(),
         )
     };
+    let (color, status) = meta_state(&content);
+    let mut meta = format!("Section {} of {count}", index + 1);
+    if let Some(status) = status {
+        meta.push_str(" · ");
+        meta.push_str(status);
+    }
     form.set_text(SECTION_TITLE, title);
-    form.set_label_color(SECTION_META, meta_color(&content));
-    form.set_text(SECTION_META, &format!("Section {} of {count}", index + 1));
+    form.set_label_color(SECTION_META, color);
+    form.set_text(SECTION_META, &meta);
     form.edit_set_text(CONTENT, &content);
     form.edit_scroll_to_top(CONTENT);
+    if let Some(find) = state.find.borrow().as_ref() {
+        find.replaced();
+    }
 }
 
 fn displayed_content(section: &Section, mask: bool) -> String {
@@ -667,8 +730,8 @@ fn export(form: &Form, state: &State) {
     };
 }
 
-/// Writes the export next to the exe (UTF-8 without BOM, same-second files overwritten).
 fn write_export(sections: &[Section], masked: bool) -> win::Result<PathBuf> {
+    use std::io::Write;
     // C# parity: FileExportService.cs:18-31 with AppDomain.BaseDirectory.
     let exe = std::env::current_exe().map_err(|e| io_error("Locate executable folder", e))?;
     let folder = exe
@@ -679,9 +742,6 @@ fn write_export(sections: &[Section], masked: bool) -> win::Result<PathBuf> {
     let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     let date = format!("{:02}.{:02}.{:04}", now.wDay, now.wMonth, now.wYear);
     let time = format!("{:02};{:02};{:02}", now.wHour, now.wMinute, now.wSecond);
-    let suffix = if masked { "-MASKED" } else { "" };
-    let stem = format!("HWID-EXPORT-{date}-{time}{suffix}");
-    let path = folder.join(format!("{stem}.txt"));
     let masked_sections;
     let sections = if masked {
         masked_sections = sections.iter().map(report::masked).collect::<Vec<_>>();
@@ -689,9 +749,48 @@ fn write_export(sections: &[Section], masked: bool) -> win::Result<PathBuf> {
     } else {
         sections
     };
-    std::fs::write(&path, report::export_text(sections))
-        .map_err(|e| io_error("Write export file", e))?;
+    let text = report::export_text(sections);
+    let mut copy = 1;
+    let (path, mut file) = loop {
+        let path = folder.join(export_name(&date, &time, masked, copy));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => break (path, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && copy < EXPORT_COPIES => {
+                copy += 1;
+            }
+            Err(e) => return Err(io_error("Write export file", e)),
+        }
+    };
+    if let Err(error) = file.write_all(text.as_bytes()) {
+        drop(file);
+        return Err(match std::fs::remove_file(&path) {
+            Ok(()) => io_error("Write export file", error),
+            Err(cleanup) => win::Error::msg(
+                "Write export file",
+                format!(
+                    "{error}; the partial file {} could not be removed: {cleanup}",
+                    path.display()
+                ),
+            ),
+        });
+    }
     Ok(path)
+}
+
+const EXPORT_COPIES: u32 = 999;
+
+fn export_name(date: &str, time: &str, masked: bool, copy: u32) -> String {
+    let copy = if copy > 1 {
+        format!("-{copy}")
+    } else {
+        String::new()
+    };
+    let masked = if masked { "-MASKED" } else { "" };
+    format!("HWID-EXPORT-{date}-{time}{copy}{masked}.txt")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -731,12 +830,16 @@ fn section_icon(title: &str) -> char {
         glyph::MONITOR
     } else if any(&["arp", "address"]) {
         glyph::NETWORK
+    } else if any(&["boot"]) {
+        glyph::POWER_BUTTON
+    } else if any(&["battery"]) {
+        glyph::BATTERY
     } else {
         glyph::LIST
     }
 }
 
-fn button_need(node: &Node, text: Option<&str>, dpi: u32) -> i32 {
+pub(super) fn button_need(node: &Node, text: Option<&str>, dpi: u32) -> i32 {
     let Kind::Leaf(Ctl::Button(spec)) = &node.kind else {
         return 0;
     };
@@ -759,9 +862,8 @@ fn button_need(node: &Node, text: Option<&str>, dpi: u32) -> i32 {
 }
 
 fn sidebar_items(tree: &Node, dpi: u32) -> i32 {
-    let items = (0..hw::PROVIDERS.len())
+    let sections = (0..hw::PROVIDERS.len())
         .map(section_id)
-        .chain([STARTUP_UPDATES, DEEP_INFORMATION])
         .filter_map(|id| tree.find(id))
         .map(|node| button_need(node, None, dpi))
         .max()
@@ -775,7 +877,16 @@ fn sidebar_items(tree: &Node, dpi: u32) -> i32 {
         })
         .max()
         .unwrap_or(0);
-    items.max(2 * compare + dpi::scale(theme::TOOLS_SPLIT_GAP, dpi))
+    let ring = dpi::scale(theme::FIND_RING_ROOM, dpi);
+    let toggles = [STARTUP_UPDATES, DEEP_INFORMATION]
+        .into_iter()
+        .filter_map(|id| tree.find(id))
+        .map(|node| button_need(node, None, dpi))
+        .max()
+        .unwrap_or(0);
+    sections
+        .max(toggles + ring)
+        .max(2 * compare + dpi::scale(theme::TOOLS_SPLIT_GAP, dpi) + ring)
 }
 
 /// The sidebar content height of a tier in device pixels (what the flow layout will measure).
@@ -797,20 +908,14 @@ fn responsive(form: &Form, state: &State, client: Size) {
     let dpi = form.dpi();
     let s = |v: i32| dpi::scale(v, dpi);
     let bar_w = dpi::metric(SM_CXVSCROLL, dpi);
-    // The last layout's bounds are device pixels of that layout's DPI.
-    let last_dpi = state.layout_dpi.replace(dpi);
-    let rescale = |v: i32| {
-        if last_dpi == 0 || last_dpi == dpi {
-            v
-        } else {
-            (i64::from(v) * i64::from(dpi) / i64::from(last_dpi)) as i32
-        }
-    };
     form.with_tree(|t| {
         // Preserve the total inset when the two logical paddings round differently.
         if let Some(pane) = t.find_mut(CONTENT_PANE) {
             pane.padding.l = s(theme::CONTENT_PADDING.l) - s(theme::FIND_RING_ROOM);
             pane.padding.r = s(theme::CONTENT_PADDING.r) - s(theme::FIND_RING_ROOM);
+        }
+        if let Some(header) = t.find_mut(HEADER_CARD) {
+            header.padding.l = theme::STROKE + s(theme::EDIT_INNER_MARGIN);
         }
         let items = match state.sidebar_items.get() {
             (cached, items) if cached == dpi => items,
@@ -820,41 +925,42 @@ fn responsive(form: &Form, state: &State, client: Size) {
                 items
             }
         };
-        // Footer: one row on every listed work area; a bottom margin separates wrapped rows
-        // (the flow layout has no row gap of its own).
-        let footer_h = t.find_mut(FOOTER).map_or(0, |footer| {
-            let row_w: i32 = footer
-                .children()
-                .iter()
-                .map(|b| rescale(b.bounds.w) + b.margin.horizontal())
-                .sum::<i32>()
-                + footer.padding.horizontal();
-            let button_h = footer
-                .children()
-                .iter()
-                .map(|b| rescale(b.bounds.h))
-                .max()
-                .unwrap_or(0)
-                .max(s(theme::FOOTER_BUTTON_MIN.h) + 4);
-            let wraps = row_w > client.w && footer.bounds.w > 0;
-            let gap = if wraps { s(theme::FOOTER_ROW_GAP) } else { 0 };
-            for b in footer.children_mut() {
-                b.margin.b = gap;
+        let updates_w = match state.updates_width.get() {
+            (cached, w) if cached == dpi => w,
+            _ => {
+                let w = t.find(UPDATES).map_or(0, |node| {
+                    UPDATES_CAPTIONS
+                        .iter()
+                        .map(|text| button_need(node, Some(text), dpi))
+                        .max()
+                        .unwrap_or(0)
+                });
+                state.updates_width.set((dpi, w));
+                w
             }
-            if wraps && footer.bounds.h > 0 {
-                rescale(footer.bounds.h)
-            } else {
-                footer.padding.vertical() + button_h
-            }
-        });
+        };
+        if let Some(updates) = t.find_mut(UPDATES) {
+            updates.min.w = updates.min.w.max(updates_w);
+        }
+        let footer_h = t
+            .find(FOOTER)
+            .map_or(0, |footer| footer_height(form, footer, client.w, dpi));
         let cell_margin = t.find(SIDEBAR_CELL).map_or(0, |n| n.margin.vertical());
         let cell_margin_w = t.find(SIDEBAR_CELL).map_or(0, |n| n.margin.horizontal());
-        let block_h =
-            s(theme::TOOLS_BLOCK_CONTENT + theme::TOOLS_ROW_HEIGHT + theme::TOOLS_ROW_GAP)
-                + theme::STROKE;
+        let ring = s(theme::FIND_RING_ROOM);
         if let Some(divider) = t.find_mut(TOOLS_DIVIDER) {
             divider.size.h = theme::STROKE;
         }
+        let block_h = t.find(TOOLS).map_or(0, |tools| {
+            let mut rows = Vec::new();
+            for c in tools.children().iter().filter(|c| c.visible) {
+                if rows.len() <= c.row {
+                    rows.resize(c.row + 1, 0);
+                }
+                rows[c.row] = rows[c.row].max(c.size.h + c.margin.vertical());
+            }
+            tools.padding.vertical() + rows.iter().sum::<i32>()
+        });
         let Some(side) = t.find_mut(SIDEBAR) else {
             return;
         };
@@ -871,45 +977,86 @@ fn responsive(form: &Form, state: &State, client: Size) {
         let frame = cell_margin_w + side.padding.horizontal() + s(theme::SIDEBAR_ITEM_INSET);
         let sidebar = (items + frame).max(s(theme::SIDEBAR_MIN_WIDTH)) + bar;
         let item_w = sidebar - frame - bar;
+        let icon_column = s(theme::SECTION_BUTTON_MARGIN.l) + s(theme::SECTION_BUTTON_PADDING.l);
         for c in side.children_mut() {
-            c.size.w = item_w;
             match c.id {
-                SIDEBAR_TITLE => {
-                    c.size.h = s(tier.title);
-                    c.margin.b = s(tier.title_gap);
+                SIDEBAR_TITLE | SIDEBAR_SUBTITLE => {
+                    c.margin.l = icon_column;
+                    c.size.w = item_w - s(theme::SECTION_BUTTON_PADDING.l);
+                    if c.id == SIDEBAR_TITLE {
+                        c.size.h = s(tier.title);
+                        c.margin.b = s(tier.title_gap);
+                        c.visible = tier.title > 0;
+                    } else {
+                        c.visible = tier.subtitle;
+                    }
                 }
-                SIDEBAR_SUBTITLE => c.visible = tier.subtitle,
                 _ => {
+                    c.size.w = item_w;
                     c.size.h = s(tier.item);
                     c.margin.b = s(tier.gap);
                 }
             }
         }
-        for id in [STARTUP_UPDATES, DEEP_INFORMATION, COMPARE_PAIR] {
-            if let Some(row) = t.find_mut(id) {
-                row.size.w = item_w;
-            }
-        }
         if let Some(Kind::Table { cols, .. }) = t.find_mut(MAIN_TABLE).map(|n| &mut n.kind) {
             cols[0] = Track::Absolute(sidebar);
         }
+        let tools_w = item_w + bar - ring;
         let gap = s(theme::TOOLS_SPLIT_GAP);
-        let left = (item_w - gap) / 2;
-        if let Some(pair) = t.find_mut(COMPARE_PAIR) {
-            for child in pair.children_mut() {
-                child.size.w = if child.id == COMPARE_NOW {
-                    left
-                } else {
-                    item_w - gap - left
-                };
+        let left = (tools_w - gap) / 2;
+        let right = tools_w - gap - left;
+        for (id, w) in [
+            (STARTUP_UPDATES, tools_w),
+            (DEEP_INFORMATION, tools_w),
+            (COMPARE_NOW, left),
+            (COMPARE_EXPORTS, right),
+        ] {
+            if let Some(row) = t.find_mut(id) {
+                row.size.w = w;
             }
         }
+        if let Some(Kind::Table { cols, .. }) = t.find_mut(TOOLS).map(|n| &mut n.kind) {
+            *cols = vec![
+                Track::Absolute(s(theme::TOOLS_ROW_MARGIN.l) + left + gap),
+                Track::Absolute(right + ring),
+            ];
+        }
     });
-    // The subtitle's native window follows its node (set_visible would relayout).
-    let subtitle_visible = form.with_tree(|t| t.find(SIDEBAR_SUBTITLE).is_some_and(|n| n.visible));
-    if let Some(visible) = subtitle_visible {
-        form.show_control(SIDEBAR_SUBTITLE, visible);
+    for id in [SIDEBAR_TITLE, SIDEBAR_SUBTITLE] {
+        if let Some(visible) = form.with_tree(|t| t.find(id).is_some_and(|n| n.visible)) {
+            form.show_control(id, visible);
+        }
     }
+}
+
+fn footer_height(form: &Form, footer: &Node, client_w: i32, dpi: u32) -> i32 {
+    let mut fonts: Vec<dpi::Font> = Vec::new();
+    let mut measure = |node: &Node, proposed: Size| -> Size {
+        let Kind::Leaf(ctl) = &node.kind else {
+            return Size::default();
+        };
+        let spec = ctl.font();
+        if !fonts.iter().any(|f| f.spec() == spec)
+            && let Ok(font) = dpi::Font::new(spec, dpi)
+        {
+            fonts.push(font);
+        }
+        let font = fonts
+            .iter()
+            .find(|f| f.spec() == spec)
+            .map(dpi::Font::handle)
+            .unwrap_or_default();
+        super::controls::measure_live(
+            form.control(node.id).unwrap_or_default(),
+            ctl,
+            font,
+            node.padding,
+            node.min,
+            proposed,
+            dpi,
+        )
+    };
+    super::layout::preferred(footer, Size { w: client_w, h: 0 }, &mut measure).h
 }
 
 fn label(id: u16, text: &str, font: theme::FontSpec, fore: theme::Color) -> Node {
@@ -926,7 +1073,7 @@ fn sidebar() -> Node {
             theme::SIDEBAR_HEADER_TEXT,
         )
         .size(Size {
-            w: item_w,
+            w: item_w - theme::SECTION_BUTTON_PADDING.l,
             h: theme::SIDEBAR_TITLE_HEIGHT,
         })
         .margin(theme::SIDEBAR_TITLE_MARGIN),
@@ -937,7 +1084,7 @@ fn sidebar() -> Node {
             theme::MUTED_TEXT,
         )
         .size(Size {
-            w: item_w,
+            w: item_w - theme::SECTION_BUTTON_PADDING.l,
             h: theme::SIDEBAR_SUBTITLE_HEIGHT,
         })
         .margin(theme::SIDEBAR_SUBTITLE_MARGIN),
@@ -972,84 +1119,98 @@ fn sidebar() -> Node {
 }
 
 fn tools_block(item_w: i32) -> Node {
-    let row = |id, button| {
+    let tools_w = item_w - theme::FIND_RING_ROOM;
+    let row = |id, button, line| {
         Node::leaf(id, Ctl::Button(button))
             .size(Size {
-                w: item_w,
+                w: tools_w,
                 h: theme::TOOLS_ROW_HEIGHT,
             })
             .padding(theme::TOOLS_ROW_PADDING)
-            .margin(theme::TOOLS_ROW_MARGIN)
+            .margin(Pad {
+                b: theme::TOOLS_ROW_GAP,
+                ..theme::TOOLS_ROW_MARGIN
+            })
+            .cell(0, line)
+            .span(2)
     };
-    let mut toggle = row(
+    let toggle = row(
         STARTUP_UPDATES,
-        ButtonSpec::sidebar("Auto Update")
+        ButtonSpec::sidebar("Check updates on start")
             .icon(glyph::SYNC)
             .toggle(),
+        1,
     );
-    toggle.margin.b = theme::TOOLS_ROW_GAP;
-    let mut deep = row(
+    let deep = row(
         DEEP_INFORMATION,
         ButtonSpec::sidebar("Deep hardware information")
             .icon(glyph::CPU)
             .toggle(),
+        2,
     );
-    deep.margin.b = theme::TOOLS_ROW_GAP;
-    let half = (item_w - theme::TOOLS_SPLIT_GAP) / 2;
-    let pair = Node::flow(
-        FlowDir::LeftToRight,
-        false,
-        [
-            (COMPARE_NOW, "Compare now"),
-            (COMPARE_EXPORTS, "Compare files"),
-        ]
-        .into_iter()
-        .map(|(id, caption)| {
-            let mut spec = ButtonSpec::outline(caption);
-            spec.single_line = true;
-            Node::leaf(id, Ctl::Button(spec))
-                .size(Size {
-                    w: if id == COMPARE_NOW {
-                        half
-                    } else {
-                        item_w - theme::TOOLS_SPLIT_GAP - half
-                    },
-                    h: theme::TOOLS_ROW_HEIGHT,
-                })
-                .padding(super::layout::Pad {
-                    l: theme::COMPARE_PAIR_PADDING,
-                    r: theme::COMPARE_PAIR_PADDING,
-                    ..theme::NO_PAD
-                })
-                .margin(super::layout::Pad {
-                    r: if id == COMPARE_NOW {
-                        theme::TOOLS_SPLIT_GAP
-                    } else {
-                        0
-                    },
-                    ..theme::NO_PAD
-                })
-        })
-        .collect(),
-    )
-    .id(COMPARE_PAIR)
-    .size(Size {
-        w: item_w,
-        h: theme::TOOLS_ROW_HEIGHT,
-    })
-    .margin(theme::TOOLS_ROW_MARGIN);
+    let left = (tools_w - theme::TOOLS_SPLIT_GAP) / 2;
+    let right = tools_w - theme::TOOLS_SPLIT_GAP - left;
+    let compare = |id, caption, column, w, margin| {
+        let mut spec = ButtonSpec::outline(caption);
+        spec.single_line = true;
+        Node::leaf(id, Ctl::Button(spec))
+            .size(Size {
+                w,
+                h: theme::TOOLS_ROW_HEIGHT,
+            })
+            .padding(Pad {
+                l: theme::COMPARE_PAIR_PADDING,
+                r: theme::COMPARE_PAIR_PADDING,
+                ..theme::NO_PAD
+            })
+            .margin(margin)
+            .cell(column, 3)
+    };
+    let compare_now = compare(
+        COMPARE_NOW,
+        "Compare now",
+        0,
+        left,
+        Pad {
+            l: theme::TOOLS_ROW_MARGIN.l,
+            t: 0,
+            r: theme::TOOLS_SPLIT_GAP,
+            b: theme::FIND_RING_ROOM,
+        },
+    );
+    let compare_files = compare(
+        COMPARE_EXPORTS,
+        "Compare files",
+        1,
+        right,
+        Pad {
+            l: 0,
+            t: 0,
+            r: theme::FIND_RING_ROOM,
+            b: theme::FIND_RING_ROOM,
+        },
+    );
     // Empty painted panel: stroke height is restored to a device pixel in responsive().
     let divider = Node::panel(vec![])
         .id(TOOLS_DIVIDER)
         .height(theme::STROKE)
         .anchor(Anchor(Anchor::LEFT.0 | Anchor::RIGHT.0))
         .margin(theme::TOOLS_DIVIDER_MARGIN)
-        .back(theme::BORDER);
-    Node::flow(FlowDir::TopDown, false, vec![divider, toggle, deep, pair])
-        .id(TOOLS)
-        .fill()
-        .auto_size()
-        .margin(theme::NO_PAD)
+        .back(theme::BORDER)
+        .cell(0, 0)
+        .span(2);
+    Node::table(
+        vec![
+            Track::Absolute(theme::TOOLS_ROW_MARGIN.l + left + theme::TOOLS_SPLIT_GAP),
+            Track::Absolute(right + theme::FIND_RING_ROOM),
+        ],
+        vec![Track::AutoSize; 4],
+        vec![divider, toggle, deep, compare_now, compare_files],
+    )
+    .id(TOOLS)
+    .fill()
+    .auto_size()
+    .margin(theme::NO_PAD)
 }
 
 fn content() -> Node {
@@ -1103,6 +1264,7 @@ fn content() -> Node {
         vec![Track::AutoSize],
         vec![titles, mask, copy],
     )
+    .id(HEADER_CARD)
     .fill()
     .auto_size()
     .card(theme::HEADER_RADIUS)
@@ -1658,7 +1820,7 @@ mod live {
         mask_export_check(&form, &log);
         let real = dpi::window_dpi(form.hwnd());
         // C8's longest idle caption must still fit before the behavior lands in step 2c.
-        form.set_text(UPDATES, "Update available");
+        form.set_text(UPDATES, update_progress::UPDATE_AVAILABLE_TEXT);
         form.set_button_fore(UPDATES, Some(theme::INFO));
         form.set_checked(STARTUP_UPDATES, true);
         // (name, width, height, dpi)
@@ -1684,10 +1846,13 @@ mod live {
                 let side = t.find(SIDEBAR).unwrap();
                 let first = t.find(FIRST_SECTION).unwrap();
                 let last = t.find(section_id(hw::PROVIDERS.len() - 1)).unwrap();
-                let tier = ["A", "B", "C", "D", "E"]
+                let titled = t.find(SIDEBAR_TITLE).unwrap().visible;
+                let tier = ["A", "B", "C", "D", "E", "F"]
                     .iter()
                     .zip(theme::SIDEBAR_TIERS.iter())
-                    .find(|(_, tier)| dpi::scale(tier.item, dpi) == first.bounds.h)
+                    .find(|(_, tier)| {
+                        dpi::scale(tier.item, dpi) == first.bounds.h && (tier.title > 0) == titled
+                    })
                     .map_or("?", |(n, _)| n)
                     .to_owned();
                 let visible = !side.vscroll && last.bounds.bottom() <= side.bounds.h;
@@ -2123,7 +2288,7 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
             .join("settings.json");
         let previous = std::fs::read(&path).ok();
         for (id, caption) in [
-            (STARTUP_UPDATES, "Auto Update"),
+            (STARTUP_UPDATES, "Check updates on start"),
             (DEEP_INFORMATION, "Deep hardware information"),
         ] {
             let saved = || {
@@ -2326,7 +2491,7 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
                     toggle.bounds.w
                 );
                 assert!(tree.find(STARTUP_UPDATES).unwrap().bounds.bottom() <= toggle.bounds.y);
-                assert!(toggle.bounds.bottom() <= tree.find(COMPARE_PAIR).unwrap().bounds.y);
+                assert!(toggle.bounds.bottom() <= tree.find(COMPARE_NOW).unwrap().bounds.y);
             });
             shot_dir(
                 form.hwnd(),
@@ -3162,5 +3327,20 @@ mod startup_jobs {
         assert!(!startup_jobs_due(&state, true));
         assert!(startup_jobs_due(&state, false));
         assert!(!startup_jobs_due(&state, false));
+    }
+
+    #[test]
+    fn export_copies_get_distinct_names_and_keep_the_masked_suffix_last() {
+        let name = |masked, copy| export_name("10.12.2026", "09;05;01", masked, copy);
+        assert_eq!(name(false, 1), "HWID-EXPORT-10.12.2026-09;05;01.txt");
+        assert_eq!(name(false, 2), "HWID-EXPORT-10.12.2026-09;05;01-2.txt");
+        assert_eq!(name(true, 1), "HWID-EXPORT-10.12.2026-09;05;01-MASKED.txt");
+        assert_eq!(
+            name(true, 3),
+            "HWID-EXPORT-10.12.2026-09;05;01-3-MASKED.txt"
+        );
+        let names: std::collections::HashSet<_> =
+            (1..=EXPORT_COPIES).map(|copy| name(true, copy)).collect();
+        assert_eq!(names.len(), EXPORT_COPIES as usize);
     }
 }
