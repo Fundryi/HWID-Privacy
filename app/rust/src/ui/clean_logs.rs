@@ -27,7 +27,9 @@ const ACTION_PANEL: u16 = 4;
 const UPDATE_TIMER: usize = 1;
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
 const ADMIN_TEXT: &str = "This operation requires administrative privileges. Please run the application as administrator.";
-const STOP_TEXT: &str = "Log cleaning is still running. Force-stop and close this window?";
+const START_TEXT: &str = "Clear the Windows event logs now? Cleared logs cannot be restored.";
+const STOP_TEXT: &str = "Log cleaning is still running. Stop it and close this window? Logs that were already cleared stay cleared.";
+const STOP_UNCONFIRMED: &str = "\r\nStopping could not be confirmed after 10 seconds. A log may still be clearing in the background. You can close this window.\r\n";
 
 type Lines = Arc<Mutex<Vec<String>>>;
 type Cleaner = fn(Cancel, &(dyn Fn(&str) + Sync)) -> CleanOutcome;
@@ -35,6 +37,7 @@ type Cleaner = fn(Cancel, &(dyn Fn(&str) + Sync)) -> CleanOutcome;
 struct State {
     running: Cell<bool>,
     closing_since: Cell<Option<Instant>>,
+    stop_timed_out: Cell<bool>,
     cancel: Cancel,
     lines: Lines,
 }
@@ -56,6 +59,16 @@ pub fn show(owner: HWND) {
             Buttons::Ok,
             Icon::Warning,
         );
+        return;
+    }
+    if msgbox::show(
+        owner,
+        START_TEXT,
+        "Confirm Log Cleaning",
+        Buttons::YesNo,
+        Icon::Warning,
+    ) != Answer::Yes
+    {
         return;
     }
     if let Err(error) = run(owner, eventlog::clean) {
@@ -98,29 +111,28 @@ fn layout() -> Vec<Node> {
     let output_panel = Node::panel(vec![output])
         .id(OUTPUT_PANEL)
         .fill()
-        .padding(theme::OUTPUT_PANEL_PADDING)
+        .padding(theme::CLEANER_WELL_PADDING)
         .back(theme::MAIN_BACKGROUND)
         .cell(0, 0);
     // C# parity: CleanLogsForm.cs:104-115; Buttons.cs:30 overrides the constructor padding.
     // DESIGN.md 6: the only button, so it is the primary one.
     let close = Node::leaf(CLOSE, Ctl::Button(ButtonSpec::primary("Close")))
         .auto_size()
-        .min(theme::CLEAN_LOGS_CLOSE_MIN)
+        .min(theme::ACTION_BUTTON_MIN)
         .padding(theme::SHARED_BUTTON_PADDING)
-        .margin(theme::ACTION_BUTTON_MARGIN);
+        .margin(theme::CLEANER_ACTION_MARGIN);
     let actions = Node::flow(FlowDir::RightToLeft, false, vec![close])
         .id(ACTION_PANEL)
+        .auto_size()
         .fill()
+        .min(theme::ACTION_ROW_MIN)
         .padding(theme::ACTION_PANEL_PADDING)
         .back(theme::BUTTON_PANEL_BACKGROUND)
         .cell(0, 1);
     vec![
         Node::table(
             vec![Track::Percent(100.0)],
-            vec![
-                Track::Percent(100.0),
-                Track::Absolute(theme::ACTION_ROW_HEIGHT),
-            ],
+            vec![Track::Percent(100.0), Track::AutoSize],
             vec![output_panel, actions],
         )
         .fill()
@@ -135,6 +147,24 @@ fn drain(form: &Form, lines: &Lines) {
         // C# parity: CleanLogsForm.cs:43-45 (append CRLF and follow the caret).
         form.edit_append_batch(OUTPUT, &chunks);
     }
+}
+
+fn caption(state: &State) -> &'static str {
+    if !state.running.get() || state.stop_timed_out.get() {
+        "Close"
+    } else if state.closing_since.get().is_some() {
+        "Stopping..."
+    } else {
+        "Stop & Close"
+    }
+}
+
+fn update_button(form: &Form, state: &State) {
+    button_text(form, caption(state));
+    form.set_enabled(
+        CLOSE,
+        state.closing_since.get().is_none() || !state.running.get() || state.stop_timed_out.get(),
+    );
 }
 
 fn button_text(form: &Form, text: &str) {
@@ -155,6 +185,7 @@ fn button_text(form: &Form, text: &str) {
 
 fn finish(form: &Form, state: &State, outcome: CleanOutcome) {
     drain(form, &state.lines);
+    let failed = matches!(outcome, CleanOutcome::Failed(_));
     // C# parity: CleanLogsForm.cs:185-210 (including blank lines).
     match outcome {
         CleanOutcome::Done => form.edit_append_batch(
@@ -188,15 +219,15 @@ fn finish(form: &Form, state: &State, outcome: CleanOutcome) {
     }
     state.running.set(false);
     form.kill_timer(UPDATE_TIMER);
-    button_text(form, "Close");
+    update_button(form, state);
     form.relayout();
-    if state.closing_since.get().is_some() {
+    if state.closing_since.get().is_some() && !state.stop_timed_out.get() && !failed {
         form.close();
     }
 }
 
 fn request_close(form: &Form, state: &State) -> bool {
-    if !state.running.get() {
+    if !state.running.get() || state.stop_timed_out.get() {
         return true;
     }
     if state.closing_since.get().is_some() {
@@ -215,6 +246,8 @@ fn request_close(form: &Form, state: &State) -> bool {
     }
     state.closing_since.set(Some(Instant::now()));
     state.cancel.cancel();
+    update_button(form, state);
+    form.relayout();
     // The modal question pumps worker messages; cleaning may have finished while it was open.
     !state.running.get()
 }
@@ -223,6 +256,7 @@ fn run(owner: HWND, cleaner: Cleaner) -> win::Result<()> {
     let state = Rc::new(State {
         running: Cell::new(false),
         closing_since: Cell::new(None),
+        stop_timed_out: Cell::new(false),
         cancel: Cancel::new(),
         lines: Arc::new(Mutex::new(Vec::new())),
     });
@@ -252,7 +286,7 @@ fn handle(form: &Form, state: &State, event: Event, cleaner: Cleaner) -> bool {
         Event::Created => {
             // C# parity: CleanLogsForm.cs:169-183 (auto-start, enabled stop button, opening lines).
             state.running.set(true);
-            button_text(form, "Stop & Close");
+            update_button(form, state);
             form.edit_set_text(OUTPUT, "");
             form.edit_append_batch(
                 OUTPUT,
@@ -311,17 +345,20 @@ fn handle(form: &Form, state: &State, event: Event, cleaner: Cleaner) -> bool {
         }
         Event::Timer(UPDATE_TIMER) => {
             drain(form, &state.lines);
-            if state
-                .closing_since
-                .get()
-                .is_some_and(|start| start.elapsed() >= CLOSE_WAIT)
+            if !state.stop_timed_out.get()
+                && state
+                    .closing_since
+                    .get()
+                    .is_some_and(|start| start.elapsed() >= CLOSE_WAIT)
             {
-                state.cancel.cancel();
+                state.stop_timed_out.set(true);
                 win::record(win::Error::msg(
                     "Log Cleaning Process",
                     "stop wait timed out after 10000ms",
                 ));
-                form.destroy();
+                form.edit_append_batch(OUTPUT, &[STOP_UNCONFIRMED]);
+                update_button(form, state);
+                form.relayout();
             }
         }
         Event::Worker(value) => {
@@ -331,14 +368,7 @@ fn handle(form: &Form, state: &State, event: Event, cleaner: Cleaner) -> bool {
         }
         Event::Click(CLOSE) => form.close(),
         Event::CloseRequest => return request_close(form, state),
-        Event::Resize { .. } => button_text(
-            form,
-            if state.running.get() {
-                "Stop & Close"
-            } else {
-                "Close"
-            },
-        ),
+        Event::Resize { .. } => button_text(form, caption(state)),
         Event::Destroyed => {
             state.cancel.cancel();
             form.kill_timer(UPDATE_TIMER);
@@ -632,6 +662,7 @@ mod tests {
         let state = Rc::new(State {
             running: Cell::new(false),
             closing_since: Cell::new(None),
+            stop_timed_out: Cell::new(false),
             cancel: Cancel::new(),
             lines: Arc::new(Mutex::new(Vec::new())),
         });
@@ -786,6 +817,10 @@ mod tests {
                                 assert_eq!(super::super::controls::text(close), "Stop & Close");
                                 screenshot(hwnd, &format!("{driver_case}-after-no"));
                             }
+                        }
+                        if driver_case == "timeout" {
+                            wait_for(|| super::super::controls::text(close) == "Close");
+                            click(close);
                         }
                     }
                 }

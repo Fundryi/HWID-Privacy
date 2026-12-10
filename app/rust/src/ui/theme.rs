@@ -683,12 +683,15 @@ pub const CLEAN_DEVICES_CLIENT_SIZE: Size = size(920, 640);
 pub const CLEAN_DEVICES_MIN_SIZE: Size = size(760, 500);
 /// Output panel padding (cleaner, whitelist and Old View windows).
 pub const OUTPUT_PANEL_PADDING: Pad = all(12);
-/// Footer row height (cleaner and whitelist windows): padding 12 + button 36 + padding 12.
+/// Footer row minimum height (cleaner and whitelist windows).
 pub const ACTION_ROW_HEIGHT: i32 = 60;
+pub const ACTION_ROW_MIN: Size = size(0, ACTION_ROW_HEIGHT);
 /// Footer flow panel padding (cleaner and whitelist windows).
 pub const ACTION_PANEL_PADDING: Pad = all(12);
-/// `CreateActionButton` minimum size (Device Cleaning, whitelist).
-pub const ACTION_BUTTON_MIN: Size = size(130, 34);
+pub const CLEANER_WELL_PADDING: Pad = pad(12, 12, 12, 0);
+pub const CLEANER_ACTION_MARGIN: Pad = pad(8, 0, 0, 0);
+/// Action button minimum size (Device Cleaning, Log Cleaning, whitelist).
+pub const ACTION_BUTTON_MIN: Size = size(148, 34);
 /// `CreateActionButton` margin (Device Cleaning, Log Cleaning, whitelist).
 pub const ACTION_BUTTON_MARGIN: Pad = pad(0, 0, 8, 0);
 
@@ -700,8 +703,6 @@ pub const ACTION_BUTTON_MARGIN: Pad = pad(0, 0, 8, 0);
 pub const CLEAN_LOGS_CLIENT_SIZE: Size = size(760, 460);
 /// `MinimumWidth` x `MinimumHeight` (outer).
 pub const CLEAN_LOGS_MIN_SIZE: Size = size(620, 380);
-/// Close button minimum size.
-pub const CLEAN_LOGS_CLOSE_MIN: Size = size(110, 34);
 
 // ---------------------------------------------------------------------------------------------
 // Whitelist (WhitelistDevicesForm.cs)
@@ -712,7 +713,7 @@ pub const WHITELIST_CLIENT_SIZE: Size = size(920, 640);
 /// `MinimumWidth` x `MinimumHeight` (outer).
 pub const WHITELIST_MIN_SIZE: Size = size(720, 520);
 /// Header label margin.
-pub const WHITELIST_HEADER_MARGIN: Pad = pad(12, 12, 12, 4);
+pub const WHITELIST_HEADER_MARGIN: Pad = pad(12, 12, 12, 0);
 
 // ---------------------------------------------------------------------------------------------
 // Confirm Device Removal (DeviceRemovalConfirmationForm.cs)
@@ -727,16 +728,16 @@ pub const CONFIRM_PADDING: Pad = all(16);
 /// Message label margin.
 pub const CONFIRM_MESSAGE_MARGIN: Pad = pad(0, 0, 0, 4);
 /// Warning label margin.
-pub const CONFIRM_WARNING_MARGIN: Pad = pad(0, 0, 0, 10);
+pub const CONFIRM_WARNING_MARGIN: Pad = pad(0, 0, 0, 20);
 /// Button padding.
 pub const CONFIRM_BUTTON_PADDING: Pad = pad(12, 4, 12, 4);
 /// Button margin.
-pub const CONFIRM_BUTTON_MARGIN: Pad = pad(0, 0, 8, 8);
+pub const CONFIRM_BUTTON_MARGIN: Pad = pad(8, 0, 0, 0);
 /// Button minimum height.
 pub const CONFIRM_BUTTON_HEIGHT: i32 = 34;
-/// `Yes (Autoclose)` minimum width.
+/// `Remove and close` minimum width.
 pub const CONFIRM_PRIMARY_MIN_WIDTH: i32 = 150;
-/// `Yes` and `No` minimum width.
+/// `Remove` and `Cancel` minimum width.
 pub const CONFIRM_SECONDARY_MIN_WIDTH: i32 = 80;
 /// Label wrap width = max(this, client width - `CONFIRM_LABEL_WRAP_INSET`).
 pub const CONFIRM_LABEL_WRAP_MIN: i32 = 220;

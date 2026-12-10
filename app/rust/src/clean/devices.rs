@@ -201,10 +201,13 @@ impl Scan {
         &self.devices
     }
     /// Removes selected eligible devices, checking cancellation before each one.
-    pub fn remove(self, selected: &[usize], cancel: &Cancel, status: &dyn Fn(&str)) {
+    pub fn remove(self, selected: &[usize], cancel: &Cancel, status: &dyn Fn(&str)) -> bool {
         let result = catch_unwind(AssertUnwindSafe(|| {
-            if selected.is_empty() || cancel.is_cancelled() {
-                return;
+            if selected.is_empty() {
+                return true;
+            }
+            if cancel.is_cancelled() {
+                return false;
             }
             // Reload for each removal operation as well as each UI scan (AD-26/27).
             // A caller cannot bypass a corrupt file by passing a prefiltered selection.
@@ -213,7 +216,7 @@ impl Scan {
                 Err(error) => {
                     status(whitelist::READ_FAILURE);
                     status(&format!("Error in Cleaning Process: {error}"));
-                    return;
+                    return false;
                 }
             };
             remove_selected(
@@ -263,15 +266,16 @@ impl Scan {
                         }
                     }
                 },
-            );
+            )
         }));
-        if let Err(panic) = result {
+        // Dropping self releases the HDEVINFO on success, cancellation and every error.
+        result.unwrap_or_else(|panic| {
             status(&format!(
                 "Error in Cleaning Process: {}",
                 panic_message(panic.as_ref())
             ));
-        }
-        // Dropping self releases the HDEVINFO on success, cancellation and every error.
+            false
+        })
     }
 
     /// Exposes scan failures for diagnostics and unresolved error lines for the cleaner UI.
@@ -287,33 +291,47 @@ fn remove_selected(
     cancel: &Cancel,
     status: &dyn Fn(&str),
     mut remove: impl FnMut(usize, &GhostDevice) -> win::Result<bool>,
-) {
+) -> bool {
     // Validate the entire selection before any side effect; indices cannot supply native tokens.
     if selected.iter().any(|&index| index >= devices.len()) {
         status(&format!(
             "Error in Cleaning Process: {}",
             Error::msg("Device selection", "index outside this scan")
         ));
-        return;
+        return false;
     }
     let mut seen = HashSet::new();
-    let eligible: Vec<_> = selected
+    let distinct: Vec<_> = selected
         .iter()
         .copied()
-        .filter(|&index| {
-            seen.insert(index)
-                && devices[index].presence == Presence::Absent
-                && !whitelist::is_whitelisted(&devices[index], whitelist)
-        })
+        .filter(|&index| seen.insert(index))
         .collect();
+    let mut eligible = Vec::new();
+    for &index in &distinct {
+        let device = &devices[index];
+        if whitelist::is_whitelisted(device, whitelist) {
+            status(&format!(
+                "Skipped: {}. Device is whitelisted (will not be removed).",
+                device.description
+            ));
+        } else if device.presence != Presence::Absent {
+            status(&format!(
+                "Skipped: {}. Presence unclear (will not be removed).",
+                device.description
+            ));
+        } else {
+            eligible.push(index);
+        }
+    }
     if cancel.is_cancelled() {
-        return;
+        return false;
     }
     if eligible.is_empty() {
-        if !selected.is_empty() {
-            status("No selected devices were removable.");
+        if distinct.is_empty() {
+            return true;
         }
-        return;
+        status("No selected devices were removable.");
+        return false;
     }
     // C# parity: app/src/Services/DeviceCleaningService.cs:164,178,188,192-195.
     status(&format!(
@@ -347,6 +365,7 @@ fn remove_selected(
             eligible.len() - removed
         ));
     }
+    removed == distinct.len()
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
@@ -394,7 +413,7 @@ mod tests {
         let cancel = Cancel::new();
         let mut attempts = Vec::new();
         let messages = RefCell::new(Vec::new());
-        remove_selected(
+        let complete = remove_selected(
             &devices,
             &[0, 1, 2, 2, 3],
             &devices[..1],
@@ -406,10 +425,13 @@ mod tests {
                 Ok(true)
             },
         );
+        assert!(!complete);
         assert_eq!(attempts, [2]);
         assert_eq!(
             messages.into_inner(),
             [
+                "Skipped: Fabricated USB receiver. Device is whitelisted (will not be removed).",
+                "Skipped: Fabricated USB receiver. Presence unclear (will not be removed).",
                 "\r\nAttempting to remove 2 ghost device(s)...\r\n",
                 "Successfully removed: Fabricated USB receiver",
                 "\r\nTotal devices removed: 1",
@@ -444,8 +466,43 @@ mod tests {
         );
         assert_eq!(
             messages.into_inner(),
-            ["No selected devices were removable."]
+            [
+                "Skipped: Fabricated USB receiver. Device is whitelisted (will not be removed).",
+                "Skipped: Fabricated USB receiver. Presence unclear (will not be removed).",
+                "No selected devices were removable."
+            ]
         );
+    }
+
+    #[test]
+    fn full_removal_of_the_eligible_part_is_not_full_success() {
+        let devices = [
+            device("now_protected", Presence::Absent),
+            device("removable", Presence::Absent),
+        ];
+        let messages = RefCell::new(Vec::new());
+        let mut attempts = Vec::new();
+        let complete = remove_selected(
+            &devices,
+            &[0, 1],
+            &devices[..1],
+            &Cancel::new(),
+            &|text| messages.borrow_mut().push(text.to_owned()),
+            |index, _| {
+                attempts.push(index);
+                Ok(true)
+            },
+        );
+        assert!(!complete);
+        assert_eq!(attempts, [1]);
+        assert_eq!(
+            messages.into_inner()[0],
+            "Skipped: Fabricated USB receiver. Device is whitelisted (will not be removed)."
+        );
+        let all = remove_selected(&devices, &[1, 1], &[], &Cancel::new(), &|_| {}, |_, _| {
+            Ok(true)
+        });
+        assert!(all);
     }
 
     #[test]
