@@ -66,7 +66,7 @@ pub fn show(owner: HWND, devices: &[GhostDevice]) -> bool {
                     form.hwnd(),
                     "Reset the whitelist? All whitelisted devices are removed from it now. Cancel in this window cannot undo it.",
                     "Confirm Reset",
-                    Buttons::YesNo,
+                    Buttons::YesNoDefaultNo,
                     Icon::Warning,
                 );
                 if answer == Answer::Yes {

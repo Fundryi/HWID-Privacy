@@ -268,7 +268,6 @@ impl Scan {
                 },
             )
         }));
-        // Dropping self releases the HDEVINFO on success, cancellation and every error.
         result.unwrap_or_else(|panic| {
             status(&format!(
                 "Error in Cleaning Process: {}",

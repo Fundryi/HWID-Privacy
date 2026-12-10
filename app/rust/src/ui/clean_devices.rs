@@ -86,8 +86,10 @@ enum Msg {
     Scanned(Result<(Found, Result<Vec<GhostDevice>, String>), String>),
     /// One removal status line.
     Line(String),
-    /// Removal finished.
-    Removed { auto_close: bool, complete: bool },
+    Removed {
+        auto_close: bool,
+        complete: bool,
+    },
     /// A worker panicked; same path as a C# exception in `StartCleaningProcess`.
     Panic(String),
 }
@@ -176,7 +178,6 @@ fn handle(form: &Form, st: &State, event: Event) -> bool {
 
 /// C# `StartCleaningProcess` up to the scan.
 fn start(form: &Form, st: &State) {
-    // AD-29 (F20): Scan again during the auto-close delay keeps the window open.
     form.kill_timer(AUTO_CLOSE_TIMER);
     form.next_generation();
     *st.cancel.borrow_mut() = Cancel::new();
@@ -458,7 +459,6 @@ fn thread_error(error: std::io::Error) -> String {
 fn tree() -> Vec<Node> {
     let action = |id: u16, text: &str| {
         // C# parity: CleanDevicesForm.cs:176-191. ApplyStyle overrides the 12,4 padding.
-        // DESIGN.md 6: C# styles all three as primary; Scan again is the main action here.
         let spec = if id == SCAN_AGAIN {
             ButtonSpec::primary(text)
         } else {
@@ -490,7 +490,6 @@ fn tree() -> Vec<Node> {
                 .padding(theme::CLEANER_WELL_PADDING)
                 .back(theme::MAIN_BACKGROUND)
                 .cell(0, 0),
-                // Add order Close, Scan again, Manage Whitelist; right to left on screen.
                 Node::flow(
                     FlowDir::RightToLeft,
                     true,
@@ -1082,9 +1081,6 @@ mod tests {
             ));
             shot(form, &format!("clean-done-{dpi}dpi"));
 
-            // Enter must activate the focused confirmation choice after Tab, rather than
-            // always accepting Remove and close. Needs the keyboard focus, so it runs only while
-            // the dialog is the active window (the owner may be using the PC).
             click(form, "Scan again");
             let confirm = wait("confirm keyboard Yes", 10, || {
                 top("Confirm Device Removal", false)
@@ -1136,7 +1132,6 @@ mod tests {
                 );
             }
 
-            // -- 2. Remove and close by HWND; Scan again inside the 1000 ms keeps the window (AD-29)
             click(form, "Scan again");
             let confirm = wait("confirm 2", 10, || top("Confirm Device Removal", false));
             std::thread::sleep(Duration::from_millis(200));

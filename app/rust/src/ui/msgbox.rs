@@ -23,8 +23,8 @@ use windows::{
             Controls::EM_SETMARGINS,
             Input::KeyboardAndMouse::GetActiveWindow,
             WindowsAndMessaging::{
-                EC_RIGHTMARGIN, EnableMenuItem, GetSystemMenu, IDNO, IDOK, IDYES, MB_ICONERROR,
-                MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO,
+                EC_RIGHTMARGIN, EnableMenuItem, GetSystemMenu, IDNO, IDOK, IDYES, MB_DEFBUTTON2,
+                MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO,
                 MESSAGEBOX_STYLE, MF_BYCOMMAND, MF_GRAYED, MessageBoxW, SC_CLOSE, SM_CXVSCROLL,
                 SendMessageW,
             },
@@ -62,6 +62,7 @@ pub enum Buttons {
     Ok,
     /// `MessageBoxButtons.YesNo`.
     YesNo,
+    YesNoDefaultNo,
 }
 
 /// `MessageBoxIcon` subset.
@@ -117,6 +118,9 @@ fn buttons_of(buttons: Buttons) -> Vec<(u16, &'static str, bool)> {
     match buttons {
         Buttons::Ok => vec![(IDOK.0 as u16, "OK", true)],
         Buttons::YesNo => vec![(IDYES.0 as u16, "Yes", true), (IDNO.0 as u16, "No", false)],
+        Buttons::YesNoDefaultNo => {
+            vec![(IDYES.0 as u16, "Yes", false), (IDNO.0 as u16, "No", true)]
+        }
     }
 }
 
@@ -400,12 +404,13 @@ fn themed(
     let (default, cancel) = match buttons {
         Buttons::Ok => (IDOK.0 as u16, Some(IDOK.0 as u16)),
         Buttons::YesNo => (IDYES.0 as u16, None),
+        Buttons::YesNoDefaultNo => (IDNO.0 as u16, None),
     };
     spec.accept = Some(default);
     spec.cancel = cancel;
     let answer = Rc::new(Cell::new(match buttons {
         Buttons::Ok => Answer::Ok,
-        Buttons::YesNo => Answer::No,
+        Buttons::YesNo | Buttons::YesNoDefaultNo => Answer::No,
     }));
     let result = Rc::clone(&answer);
     let text = text.to_owned();
@@ -423,7 +428,7 @@ fn themed(
                         set_well_gap(form, form.dpi());
                         form.edit_scroll_to_top(TEXT_ID);
                     }
-                    if buttons == Buttons::YesNo {
+                    if buttons != Buttons::Ok {
                         // Like the native Yes/No box: no X, no Esc.
                         // SAFETY: Menu handle of our own window; the item id is a system command.
                         unsafe {
@@ -456,6 +461,7 @@ fn native(owner: HWND, text: &str, title: &str, buttons: Buttons, icon: Icon) ->
     let mut style = match buttons {
         Buttons::Ok => MB_OK,
         Buttons::YesNo => MB_YESNO,
+        Buttons::YesNoDefaultNo => MB_YESNO | MB_DEFBUTTON2,
     };
     style |= match icon {
         Icon::None => MESSAGEBOX_STYLE(0),

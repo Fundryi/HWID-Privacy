@@ -24,7 +24,6 @@ pub enum ConfirmResult {
 
 /// Confirms the device count and optional automatic close behavior.
 pub fn show(owner: HWND, count: usize) -> ConfirmResult {
-    // C# parity: DeviceRemovalConfirmationForm.cs:26,31. Title-bar X and Alt+F4 leave Cancel.
     let result = Rc::new(Cell::new(ConfirmResult::Cancel));
     let r = Rc::clone(&result);
     let mut spec = FormSpec::new(
@@ -145,8 +144,6 @@ fn tree(count: usize) -> Vec<Node> {
     ]
 }
 
-/// `CreateActionButton` (`DeviceRemovalConfirmationForm.cs:139-166`): the C# primary flag picks
-/// the kit's primary kind (`Remove and close` is the accept button), the others are outline.
 fn button(id: u16, text: &str, primary: bool) -> Node {
     let (spec, min_w) = if primary {
         (ButtonSpec::primary(text), theme::CONFIRM_PRIMARY_MIN_WIDTH)

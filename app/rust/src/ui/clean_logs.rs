@@ -65,7 +65,7 @@ pub fn show(owner: HWND) {
         owner,
         START_TEXT,
         "Confirm Log Cleaning",
-        Buttons::YesNo,
+        Buttons::YesNoDefaultNo,
         Icon::Warning,
     ) != Answer::Yes
     {
