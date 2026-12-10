@@ -186,11 +186,11 @@ impl TableData {
                         + suffix_width
                         + if count_width > 0 { scale(12) } else { 0 }
                         + if section { 0 } else { position_width + gap };
-                    let name_min = width(dc, &row.label, title_font)
+                    let label_width = drawn_width(dc, &row.label, title_font);
+                    let name_min = label_width
                         .min(scale(theme::COMPARE_NAME_MIN))
                         .min((end - x).max(0));
-                    let title_width =
-                        width(dc, &row.label, title_font).min((end - x - reserve).max(name_min));
+                    let title_width = label_width.min((end - x - reserve).max(name_min));
                     paint_text(
                         dc,
                         &row.label,
@@ -357,6 +357,26 @@ pub(in crate::ui::controls) fn width(dc: HDC, text: &str, font: HFONT) -> i32 {
         ));
     }
     size.cx
+}
+
+fn drawn_width(dc: HDC, text: &str, font: HFONT) -> i32 {
+    if text.is_empty() {
+        return 0;
+    }
+    let _font = Select::new(dc, font);
+    let mut text: Vec<_> = text.encode_utf16().collect();
+    let mut area = RECT::default();
+    // SAFETY: GDI borrows these initialized buffers for this measuring call only.
+    unsafe {
+        DrawTextExW(
+            dc,
+            &mut text,
+            &mut area,
+            DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT,
+            None,
+        );
+    }
+    area.right - area.left
 }
 
 fn paint_text(dc: HDC, text: &str, font: HFONT, area: Rect, color: Color) {

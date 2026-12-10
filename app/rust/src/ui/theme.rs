@@ -443,6 +443,8 @@ pub const SIDEBAR_MIN_WIDTH: i32 = 272;
 pub const SIDEBAR_PADDING: Pad = pad(0, 8, 0, 8);
 /// Sidebar item width = sidebar - margins - padding - scroll bar (once) - this inset (scaled).
 pub const SIDEBAR_ITEM_INSET: i32 = 12;
+/// Extra list top when the tier drops the title, so the first item meets the header card top.
+pub const SIDEBAR_UNTITLED_TOP: i32 = 4;
 /// Sidebar title label height.
 pub const SIDEBAR_TITLE_HEIGHT: i32 = 34;
 /// Sidebar title label margin.
@@ -499,7 +501,7 @@ pub const CONTENT_TABLE_PADDING: Pad = pad(FIND_RING_ROOM, 0, FIND_RING_ROOM, FI
 /// Minimum input width.
 pub const FIND_EDIT_MIN_WIDTH: i32 = 160;
 /// Minimum match-count width.
-pub const FIND_COUNT_MIN_WIDTH: i32 = 72;
+pub const FIND_COUNT_MIN_WIDTH: i32 = 80;
 /// Icon-only find buttons.
 pub const FIND_BUTTON_SIZE: Size = size(28, 28);
 /// Find control gaps.
@@ -743,8 +745,8 @@ pub const CONFIRM_BUTTON_PADDING: Pad = pad(12, 4, 12, 4);
 pub const CONFIRM_BUTTON_MARGIN: Pad = pad(8, 0, 0, 0);
 /// Button minimum height.
 pub const CONFIRM_BUTTON_HEIGHT: i32 = 34;
-pub const CONFIRM_PRIMARY_MIN_WIDTH: i32 = 150;
-pub const CONFIRM_SECONDARY_MIN_WIDTH: i32 = 80;
+pub const CONFIRM_WIDE_MIN_WIDTH: i32 = 150;
+pub const CONFIRM_SECONDARY_MIN_WIDTH: i32 = 96;
 /// Label wrap width = max(this, client width - `CONFIRM_LABEL_WRAP_INSET`).
 pub const CONFIRM_LABEL_WRAP_MIN: i32 = 220;
 /// See `CONFIRM_LABEL_WRAP_MIN`.

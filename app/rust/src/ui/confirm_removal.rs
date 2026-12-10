@@ -33,7 +33,7 @@ pub fn show(owner: HWND, count: usize) -> ConfirmResult {
     spec.min = Some(theme::CONFIRM_MIN_SIZE);
     spec.style = FormStyle::FixedDialog;
     spec.back = theme::CONFIRM_BACKGROUND;
-    spec.accept = Some(REMOVE_AND_CLOSE);
+    spec.accept = Some(CANCEL);
     spec.cancel = Some(CANCEL);
     let shown = window::run_modal(owner, spec, tree(count), move |form, event| {
         let handled = crate::win::catch_panic(|| match event {
@@ -109,7 +109,10 @@ fn tree(count: usize) -> Vec<Node> {
             vec![
                 label(
                     MESSAGE,
-                    &format!("Remove {count} ghost devices?"),
+                    &format!(
+                        "Remove {count} ghost device{}?",
+                        if count == 1 { "" } else { "s" }
+                    ),
                     theme::CONFIRM_MESSAGE_FONT,
                     theme::CONFIRM_MESSAGE_TEXT,
                     theme::CONFIRM_MESSAGE_MARGIN,
@@ -123,14 +126,19 @@ fn tree(count: usize) -> Vec<Node> {
                     theme::CONFIRM_WARNING_MARGIN,
                 )
                 .cell(0, 2),
-                // Tab order 0, 1, 2 = add order; the first tab stop gets the initial focus.
+                // Right to left so Cancel is the first tab stop and initial focus (safe Enter).
                 Node::flow(
-                    FlowDir::LeftToRight,
+                    FlowDir::RightToLeft,
                     true,
                     vec![
-                        button(REMOVE_AND_CLOSE, "Remove and close", true),
-                        button(REMOVE, "Remove", false),
-                        button(CANCEL, "Cancel", false),
+                        button(CANCEL, "Cancel", true, theme::CONFIRM_SECONDARY_MIN_WIDTH),
+                        button(REMOVE, "Remove", false, theme::CONFIRM_SECONDARY_MIN_WIDTH),
+                        button(
+                            REMOVE_AND_CLOSE,
+                            "Remove and close",
+                            false,
+                            theme::CONFIRM_WIDE_MIN_WIDTH,
+                        ),
                     ],
                 )
                 .auto_size()
@@ -144,14 +152,11 @@ fn tree(count: usize) -> Vec<Node> {
     ]
 }
 
-fn button(id: u16, text: &str, primary: bool) -> Node {
-    let (spec, min_w) = if primary {
-        (ButtonSpec::primary(text), theme::CONFIRM_PRIMARY_MIN_WIDTH)
+fn button(id: u16, text: &str, primary: bool, min_w: i32) -> Node {
+    let spec = if primary {
+        ButtonSpec::primary(text)
     } else {
-        (
-            ButtonSpec::outline(text),
-            theme::CONFIRM_SECONDARY_MIN_WIDTH,
-        )
+        ButtonSpec::outline(text)
     };
     Node::leaf(id, Ctl::Button(spec))
         .auto_size()
@@ -160,7 +165,7 @@ fn button(id: u16, text: &str, primary: bool) -> Node {
             h: theme::CONFIRM_BUTTON_HEIGHT,
         })
         .padding(theme::CONFIRM_BUTTON_PADDING)
-        .margin(if primary {
+        .margin(if id == REMOVE_AND_CLOSE {
             theme::NO_PAD
         } else {
             theme::CONFIRM_BUTTON_MARGIN

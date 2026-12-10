@@ -27,7 +27,7 @@ pub fn show(owner: HWND, mask: bool, options: hw::CollectionOptions) {
         // The owner closed (or the app quit) while collecting: nothing is left to show on.
         None => return,
     };
-    if let Err(error) = show_text(owner, TITLE, report) {
+    if let Err(error) = show_text(owner, TITLE, report, true) {
         old_view_error(owner, &format!("Could not open Old View: {error}"));
     }
 }
@@ -93,7 +93,7 @@ fn collect(
 }
 
 /// Shows `report` in the modal Old View form (`SectionedViewForm.cs:836-858`).
-pub(crate) fn show_text(owner: HWND, title: &str, report: String) -> win::Result<()> {
+pub(crate) fn show_text(owner: HWND, title: &str, report: String, wrap: bool) -> win::Result<()> {
     // AD-39: C# keeps the outer 1000x700 at every DPI (.NET 10 probe, WP-10b report); scaled here.
     let mut spec = FormSpec::new(
         title,
@@ -106,18 +106,18 @@ pub(crate) fn show_text(owner: HWND, title: &str, report: String) -> win::Result
     // DESIGN.md 11.5: a minimum (C# has none) and the work-area clamp of every form.
     spec.min = Some(theme::OLD_VIEW_MIN_SIZE);
     spec.find_keys = true;
-    // C# parity: WordWrap is left at its default (true), so there is no horizontal scroll bar;
     // BorderStyle stays the Fixed3D default. The well sits inside the window padding and
     // opens with nothing selected (DESIGN.md 4; C# selected the whole report).
-    let edit = Ctl::Edit(
-        EditSpec::new(
-            theme::OLD_VIEW_FONT,
-            theme::OLD_VIEW_TEXT,
-            theme::OLD_VIEW_TEXT_BACKGROUND,
-        )
-        .word_wrap()
-        .keep_selection(),
-    );
+    let mut edit = EditSpec::new(
+        theme::OLD_VIEW_FONT,
+        theme::OLD_VIEW_TEXT,
+        theme::OLD_VIEW_TEXT_BACKGROUND,
+    )
+    .keep_selection();
+    if wrap {
+        edit = edit.word_wrap();
+    }
+    let edit = Ctl::Edit(edit);
     let find = super::find::Find::new(TEXT);
     let well = Node::leaf(TEXT, edit).fill().cell(0, 1);
     let mut bar = super::find::bar().cell(0, 0);

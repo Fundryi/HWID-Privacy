@@ -182,6 +182,7 @@ fn start(owner: HWND, button: HWND, downloaded: Option<Downloaded>) -> Result<()
         })
     })
     .map_err(|e| e.to_string())?;
+    msgbox::disable_close(form.hwnd());
     let Some(poster) = form.poster() else {
         return Err(win::Error::msg("Update window", "window closed before the check").to_string());
     };
@@ -333,7 +334,6 @@ fn checked(flow: &Flow, form: &Form, result: Result<UpdateCheck, String>) {
     form.set_text(LABEL, READY_TEXT);
     form.set_label_color(DETAIL, theme::SUCCESS);
     form.set_text(DETAIL, READY_DETAIL);
-    msgbox::disable_close(form.hwnd());
     form.show();
     form.set_timer(STEP_TIMER, HOLD_MS);
 }
@@ -437,6 +437,7 @@ mod tests {
         assert!(flow::activate_comctl6(), "comctl v6");
         msgbox::testing::review_keyboard();
         let form = Form::create(HWND::default(), spec(), nodes(), |_, _| true).unwrap();
+        msgbox::disable_close(form.hwnd());
         form.show();
         let pump = |ms: u64| {
             let end = Instant::now() + Duration::from_millis(ms);

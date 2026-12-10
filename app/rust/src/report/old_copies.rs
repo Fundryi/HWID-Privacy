@@ -249,7 +249,7 @@ impl OldCopies {
         let mut forms: Vec<String> = self
             .values
             .iter()
-            .flat_map(|value| text_forms(&value.value))
+            .flat_map(|value| spellings(&value.value))
             .flat_map(|form| [form.to_uppercase(), form.to_lowercase(), form])
             .collect();
         forms.sort();
@@ -258,21 +258,111 @@ impl OldCopies {
     }
 
     pub fn to_masked_text(&self, ids: &[String]) -> String {
-        let mut all = ids.to_vec();
-        all.extend(self.mask_values());
-        let text = super::masked(&Section {
-            body: self.to_text(),
-            ids: all,
-            ..Section::default()
-        })
-        .body;
-        mask_anywhere(&text, &self.mask_values())
+        let text = self.to_text();
+        let mut hidden = vec![false; text.len()];
+        let provider: Vec<String> = ids.iter().flat_map(|id| spellings(id)).collect();
+        let provider: Vec<&str> = provider.iter().map(String::as_str).collect();
+        for span in super::token_spans(&text, &provider, true) {
+            hidden[span].fill(true);
+        }
+        mark_anywhere(&text, &self.mask_values(), &mut hidden);
+        mark_identifier_tokens(&text, &mut hidden);
+        apply_hidden(&text, &hidden)
     }
 }
 
-fn mask_anywhere(text: &str, forms: &[String]) -> String {
+fn spellings(value: &str) -> Vec<String> {
+    let mut forms = text_forms(value);
+    let bare = value.trim().trim_matches(['{', '}']);
+    if guid_bytes(bare).is_some() {
+        forms.push(bare.replace('-', ""));
+    } else if bare.len() == 32 && bare.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let dashed = format!(
+            "{}-{}-{}-{}-{}",
+            &bare[..8],
+            &bare[8..12],
+            &bare[12..16],
+            &bare[16..20],
+            &bare[20..]
+        );
+        forms.extend([format!("{{{dashed}}}"), dashed]);
+    }
+    forms
+}
+
+fn mark_identifier_tokens(text: &str, hidden: &mut [bool]) {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let after = |test: fn(&u8) -> bool| i == 0 || !test(&bytes[i - 1]);
+        let token = guid_len(&bytes[i..])
+            .or_else(|| {
+                after(u8::is_ascii_hexdigit)
+                    .then(|| compact_guid_len(&bytes[i..]))
+                    .flatten()
+            })
+            .or_else(|| {
+                after(u8::is_ascii_alphanumeric)
+                    .then(|| sid_len(&bytes[i..]))
+                    .flatten()
+            });
+        match token {
+            Some(len) => {
+                hidden[i..i + len].fill(true);
+                i += len;
+            }
+            None => i += 1,
+        }
+    }
+}
+
+fn compact_guid_len(bytes: &[u8]) -> Option<usize> {
+    const LEN: usize = 32;
+    let shaped = bytes.get(..LEN)?.iter().all(u8::is_ascii_hexdigit);
+    let ends = !bytes.get(LEN).is_some_and(u8::is_ascii_hexdigit);
+    (shaped && ends).then_some(LEN)
+}
+
+fn guid_len(bytes: &[u8]) -> Option<usize> {
+    const LEN: usize = 36;
+    let token = bytes.get(..LEN)?;
+    let shaped = token.iter().enumerate().all(|(i, b)| {
+        if matches!(i, 8 | 13 | 18 | 23) {
+            *b == b'-'
+        } else {
+            b.is_ascii_hexdigit()
+        }
+    });
+    shaped.then_some(LEN)
+}
+
+fn sid_len(bytes: &[u8]) -> Option<usize> {
+    const PREFIX: &[u8] = b"S-1-5-21-";
+    if !bytes.get(..PREFIX.len())?.eq_ignore_ascii_case(PREFIX) {
+        return None;
+    }
+    let mut end = PREFIX.len();
+    for part in 0..3 {
+        if part > 0 {
+            if bytes.get(end) != Some(&b'-') {
+                return None;
+            }
+            end += 1;
+        }
+        let digits = bytes[end..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if digits == 0 {
+            return None;
+        }
+        end += digits;
+    }
+    (!bytes.get(end).is_some_and(u8::is_ascii_alphanumeric)).then_some(end)
+}
+
+fn mark_anywhere(text: &str, forms: &[String], hidden: &mut [bool]) {
     let lower = text.to_ascii_lowercase();
-    let mut hidden = vec![false; text.len()];
     for form in forms {
         let form = form.to_ascii_lowercase();
         if form.is_empty() {
@@ -288,6 +378,9 @@ fn mask_anywhere(text: &str, forms: &[String]) -> String {
             }
         }
     }
+}
+
+fn apply_hidden(text: &str, hidden: &[bool]) -> String {
     text.char_indices()
         .map(|(i, c)| {
             if hidden[i] && c.is_ascii_alphanumeric() {
@@ -644,7 +737,40 @@ mod tests {
                     section: "SYSTEM INFORMATION".to_owned(),
                     label: "Machine GUID".to_owned(),
                     value: "7b2e4c19-5a3d-4f80-9c61-2e8d4a7b1f03".to_owned(),
-                    copies: vec![copy(r"HKLM\X\{7B2E4C19-5A3D-4F80-9C61-2E8D4A7B1F03}")],
+                    copies: vec![
+                        copy(r"HKLM\X\{7B2E4C19-5A3D-4F80-9C61-2E8D4A7B1F03}"),
+                        copy(
+                            r"HKLM\Meta\{7B2E4C19-5A3D-4F80-9C61-2E8D4A7B1F03}#{3E91D6A2-84C7-4B5F-A0D3-6F2C8E14B957}",
+                        ),
+                        Location {
+                            path: r"HKLM\SPP\Clients".to_owned(),
+                            place: Place::ValueData,
+                            value: Some("{5C1A7E39-D204-4E86-B9F3-71A0C5D2E864}".to_owned()),
+                        },
+                        copy(r"HKU\S-1-5-21-1938465027-2750194836-604918375-1002\X"),
+                        Location {
+                            path: r"HKLM\Y".to_owned(),
+                            place: Place::ValueData,
+                            value: Some("{7B2e4C195A3D4f809C612e8D4A7B1F03}".to_owned()),
+                        },
+                        copy(r"HKLM\Z\8a41C07e93D24b6Fa15e0C7d2B9f6E31\Sub"),
+                        Location {
+                            path: r"HKLM\Cache9D4F2A61-3B7E-4C08-A5D2-E61B8F07C3A4State".to_owned(),
+                            place: Place::ValueData,
+                            value: Some("Pre1f5c8e30-6a2d-4b97-8e41-c3d7a90b2f65Post".to_owned()),
+                        },
+                        Location {
+                            path: r"HKLM\Adapters\0C-9D-92-5A-71-E8".to_owned(),
+                            place: Place::ValueName,
+                            value: Some("x".to_owned()),
+                        },
+                    ],
+                },
+                OldValue {
+                    section: "DISK DRIVES".to_owned(),
+                    label: "Volume-SN".to_owned(),
+                    value: "DEADBEEF".to_owned(),
+                    copies: vec![copy(r"HKLM\X\{DEADBEEF-1234-4a56-8bcd-0123456789ab}")],
                 },
                 OldValue {
                     section: "NETWORK ADAPTERS (NIC's)".to_owned(),
@@ -665,7 +791,9 @@ mod tests {
             unchecked: Vec::new(),
             walk: Some(Walk::default()),
         };
-        let text = found.to_masked_text(&[]).to_ascii_lowercase();
+        let text = found
+            .to_masked_text(&["0c:9d:92:5a:71:e8".to_owned()])
+            .to_ascii_lowercase();
         for leak in [
             "7b2e4c19",
             "2e8d4a7b1f03",
@@ -673,10 +801,29 @@ mod tests {
             "68-1a-f3",
             "68:1a:f3",
             "2844193570",
+            "3e91d6a2",
+            "6f2c8e14b957",
+            "5c1a7e39",
+            "71a0c5d2e864",
+            "1938465027",
+            "604918375",
+            "5a3d4f80",
+            "8a41c07e",
+            "0c7d2b9f6e31",
+            "0123456789ab",
+            "4a56",
+            "5a-71-e8",
+            "9d4f2a61",
+            "e61b8f07c3a4",
+            "1f5c8e30",
+            "c3d7a90b2f65",
         ] {
             assert!(!text.contains(leak), "{leak} in {text}");
         }
         assert!(text.contains(r"hklm\x\{xxxxxxxx-"));
         assert!(text.contains("-1001"));
+        assert!(text.contains(r"hklm\spp\clients"));
+        assert!(text.contains(r"hklm\cachexxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxxstate"));
+        assert!(text.contains("\"prexxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxxpost\""));
     }
 }

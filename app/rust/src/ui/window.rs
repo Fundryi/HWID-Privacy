@@ -954,6 +954,10 @@ impl FormState {
             dpi: new_dpi,
         });
         self.relayout();
+        let children: Vec<HWND> = self.hwnds.borrow().values().copied().collect();
+        for h in children {
+            controls::edit_update_bars(h);
+        }
         // SAFETY: Repaint everything at the new scale.
         unsafe {
             use windows::Win32::Graphics::Gdi::{

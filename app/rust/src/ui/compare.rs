@@ -312,7 +312,7 @@ fn show_result(
                             None => found.to_text(),
                         };
                         if let Err(error) =
-                            super::raw_view::show_text(form.hwnd(), "Old Copies", text)
+                            super::raw_view::show_text(form.hwnd(), "Old Copies", text, false)
                         {
                             window::show_error(form.hwnd(), &error.to_string(), "Old Copies Error");
                         }

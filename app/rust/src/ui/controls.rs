@@ -770,6 +770,16 @@ fn text_margins(hdc: HDC, font: HFONT) -> DRAWTEXTPARAMS {
     }
 }
 
+/// The left text margin `draw_text` puts before a line in `spec` at `dpi` (0 when the font
+/// cannot be created).
+pub(crate) fn text_left_margin(spec: theme::FontSpec, dpi: u32) -> i32 {
+    let Ok(font) = dpi::Font::new(spec, dpi) else {
+        return 0;
+    };
+    let dc = ScreenDc::new();
+    text_margins(dc.0, font.handle()).iLeftMargin
+}
+
 /// `TextRenderer.MeasureText`.
 fn measure_text(
     hdc: HDC,
@@ -1783,7 +1793,7 @@ impl CtlState {
                         .borrow()
                         .as_ref()
                         .map_or(self.font.get(), dpi::Font::handle),
-                    dot,
+                    dot.map(|(color, hollow)| (if enabled { color } else { theme::FAINT }, hollow)),
                     text_color,
                     fill_color,
                     dpi,

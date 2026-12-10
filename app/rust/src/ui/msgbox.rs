@@ -198,8 +198,7 @@ fn client_size(text: &str, has_icon: bool, button_count: i32, dpi: u32) -> win::
     } else {
         text.to_owned()
     };
-    let single_line = !text.contains('\n') && measure(text, unbounded).w <= max_w;
-    let text_top = if has_icon && single_line && well.is_none() {
+    let text_top = if has_icon && well.is_none() {
         theme::MSGBOX_TEXT_TOP
     } else {
         0

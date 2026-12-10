@@ -1056,7 +1056,7 @@ mod tests {
                 focus_text(ui_thread),
                 text_of(child(confirm, "Warning: This action cannot be undone"))
             ));
-            let _ = child(confirm, "Remove 1 ghost devices?");
+            let _ = child(confirm, "Remove 1 ghost device?");
             log.push(format!(
                 "confirm buttons: {}",
                 buttons(confirm, &["Remove and close", "Remove", "Cancel"])
@@ -1086,8 +1086,8 @@ mod tests {
                 top("Confirm Device Removal", false)
             });
             std::thread::sleep(Duration::from_millis(300));
-            if active(ui_thread, confirm) && focus_text(ui_thread) == "Remove and close" {
-                key(child(confirm, "Remove and close"), VK_TAB.0);
+            if active(ui_thread, confirm) && focus_text(ui_thread) == "Cancel" {
+                key(child(confirm, "Cancel"), VK_TAB.0);
                 wait("Yes focus", 5, || {
                     (focus_text(ui_thread) == "Remove").then_some(())
                 });
@@ -1104,14 +1104,6 @@ mod tests {
                     top("Confirm Device Removal", false)
                 });
                 wait("initial confirm focus", 5, || {
-                    (focus_text(ui_thread) == "Remove and close").then_some(())
-                });
-                key(child(confirm, "Remove and close"), VK_TAB.0);
-                wait("Yes focus", 5, || {
-                    (focus_text(ui_thread) == "Remove").then_some(())
-                });
-                key(child(confirm, "Remove"), VK_TAB.0);
-                wait("No focus", 5, || {
                     (focus_text(ui_thread) == "Cancel").then_some(())
                 });
                 key(child(confirm, "Cancel"), VK_RETURN.0);
@@ -1120,7 +1112,7 @@ mod tests {
                 assert!(!text.contains("[DRY RUN] SetupDiRemoveDevice"));
                 wait_enabled(form, "Scan again");
                 log.push(
-                    "Tab + Enter: focused Yes stays open; focused No cancels without removal"
+                    "Tab + Enter: focused Remove stays open; Enter on the initial Cancel cancels"
                         .to_owned(),
                 );
             } else {
@@ -1146,7 +1138,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1500));
             assert!(alive(form), "the auto-close timer survived Scan again");
             log.push(
-                "Enter = Remove and close: one dry-run line; Scan again within 1 s kept the window"
+                "Remove and close: one dry-run line; Scan again within 1 s kept the window"
                     .to_owned(),
             );
 

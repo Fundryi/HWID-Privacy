@@ -877,7 +877,6 @@ fn sidebar_items(tree: &Node, dpi: u32) -> i32 {
         })
         .max()
         .unwrap_or(0);
-    let ring = dpi::scale(theme::FIND_RING_ROOM, dpi);
     let toggles = [STARTUP_UPDATES, DEEP_INFORMATION]
         .into_iter()
         .filter_map(|id| tree.find(id))
@@ -885,8 +884,8 @@ fn sidebar_items(tree: &Node, dpi: u32) -> i32 {
         .max()
         .unwrap_or(0);
     sections
-        .max(toggles + ring)
-        .max(2 * compare + dpi::scale(theme::TOOLS_SPLIT_GAP, dpi) + ring)
+        .max(toggles)
+        .max(2 * compare + dpi::scale(theme::TOOLS_SPLIT_GAP, dpi))
 }
 
 /// The sidebar content height of a tier in device pixels (what the flow layout will measure).
@@ -898,7 +897,19 @@ fn tier_height(tier: &theme::SidebarTier, padding: i32, dpi: u32) -> i32 {
     } else {
         0
     };
-    padding + title + subtitle + hw::PROVIDERS.len() as i32 * (s(tier.item) + s(tier.gap))
+    padding
+        + untitled_top(tier, dpi)
+        + title
+        + subtitle
+        + hw::PROVIDERS.len() as i32 * (s(tier.item) + s(tier.gap))
+}
+
+fn untitled_top(tier: &theme::SidebarTier, dpi: u32) -> i32 {
+    if tier.title == 0 {
+        dpi::scale(theme::SIDEBAR_UNTITLED_TOP, dpi)
+    } else {
+        0
+    }
 }
 
 /// C# `UpdateResponsiveLayout`, extended by the sidebar tiers (DESIGN.md 11): runs on every
@@ -914,8 +925,16 @@ fn responsive(form: &Form, state: &State, client: Size) {
             pane.padding.l = s(theme::CONTENT_PADDING.l) - s(theme::FIND_RING_ROOM);
             pane.padding.r = s(theme::CONTENT_PADDING.r) - s(theme::FIND_RING_ROOM);
         }
+        let title_ink = super::controls::text_left_margin(theme::SECTION_TITLE_FONT, dpi);
+        let meta_ink = super::controls::text_left_margin(theme::SECTION_META_FONT, dpi);
+        let ink = title_ink.max(meta_ink);
         if let Some(header) = t.find_mut(HEADER_CARD) {
-            header.padding.l = theme::STROKE + s(theme::EDIT_INNER_MARGIN);
+            header.padding.l = theme::STROKE + s(theme::EDIT_INNER_MARGIN) - ink;
+        }
+        for (id, own) in [(SECTION_TITLE, title_ink), (SECTION_META, meta_ink)] {
+            if let Some(label) = t.find_mut(id) {
+                label.margin.l = ink - own;
+            }
         }
         let items = match state.sidebar_items.get() {
             (cached, items) if cached == dpi => items,
@@ -965,7 +984,7 @@ fn responsive(form: &Form, state: &State, client: Size) {
             return;
         };
         let inner = client.h - footer_h - cell_margin - block_h;
-        let padding = side.padding.vertical();
+        let padding = s(theme::SIDEBAR_PADDING.t) + s(theme::SIDEBAR_PADDING.b);
         let (tier, scroll) = theme::SIDEBAR_TIERS
             .iter()
             .find(|tier| tier_height(tier, padding, dpi) <= inner)
@@ -973,15 +992,21 @@ fn responsive(form: &Form, state: &State, client: Size) {
                 (&theme::SIDEBAR_TIERS[theme::SIDEBAR_TIERS.len() - 1], true),
                 |tier| (tier, false),
             );
+        side.padding.t = s(theme::SIDEBAR_PADDING.t) + untitled_top(tier, dpi);
         let bar = if scroll { bar_w } else { 0 };
-        let frame = cell_margin_w + side.padding.horizontal() + s(theme::SIDEBAR_ITEM_INSET);
+        let frame = cell_margin_w + side.padding.horizontal() + s(theme::SIDEBAR_ITEM_INSET) + ring;
         let sidebar = (items + frame).max(s(theme::SIDEBAR_MIN_WIDTH)) + bar;
         let item_w = sidebar - frame - bar;
         let icon_column = s(theme::SECTION_BUTTON_MARGIN.l) + s(theme::SECTION_BUTTON_PADDING.l);
         for c in side.children_mut() {
             match c.id {
                 SIDEBAR_TITLE | SIDEBAR_SUBTITLE => {
-                    c.margin.l = icon_column;
+                    let font = if c.id == SIDEBAR_TITLE {
+                        theme::SIDEBAR_TITLE_FONT
+                    } else {
+                        theme::SIDEBAR_SUBTITLE_FONT
+                    };
+                    c.margin.l = icon_column - super::controls::text_left_margin(font, dpi);
                     c.size.w = item_w - s(theme::SECTION_BUTTON_PADDING.l);
                     if c.id == SIDEBAR_TITLE {
                         c.size.h = s(tier.title);
@@ -1001,7 +1026,7 @@ fn responsive(form: &Form, state: &State, client: Size) {
         if let Some(Kind::Table { cols, .. }) = t.find_mut(MAIN_TABLE).map(|n| &mut n.kind) {
             cols[0] = Track::Absolute(sidebar);
         }
-        let tools_w = item_w + bar - ring;
+        let tools_w = item_w + bar;
         let gap = s(theme::TOOLS_SPLIT_GAP);
         let left = (tools_w - gap) / 2;
         let right = tools_w - gap - left;
@@ -1064,7 +1089,7 @@ fn label(id: u16, text: &str, font: theme::FontSpec, fore: theme::Color) -> Node
 }
 
 fn sidebar() -> Node {
-    let item_w = theme::SIDEBAR_MIN_WIDTH - theme::SIDEBAR_ITEM_INSET;
+    let item_w = theme::SIDEBAR_MIN_WIDTH - theme::SIDEBAR_ITEM_INSET - theme::FIND_RING_ROOM;
     let mut items = vec![
         label(
             SIDEBAR_TITLE,
@@ -1119,7 +1144,7 @@ fn sidebar() -> Node {
 }
 
 fn tools_block(item_w: i32) -> Node {
-    let tools_w = item_w - theme::FIND_RING_ROOM;
+    let tools_w = item_w;
     let row = |id, button, line| {
         Node::leaf(id, Ctl::Button(button))
             .size(Size {

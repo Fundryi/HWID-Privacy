@@ -85,38 +85,64 @@ pub fn masked(section: &Section) -> Section {
 }
 
 fn mask_text<'a>(text: &str, ids: impl Iterator<Item = &'a str>) -> String {
+    let ids: Vec<&str> = ids.collect();
+    let mut result = String::new();
+    let mut at = 0;
+    for span in token_spans(text, &ids, false) {
+        result.push_str(&text[at..span.start]);
+        result.push_str(&mask_value(&text[span.clone()]));
+        at = span.end;
+    }
+    result.push_str(&text[at..]);
+    result
+}
+
+/// Byte ranges of whole-token occurrences of `ids` (at least `MASK_MIN_LEN` characters),
+/// longest first, matched against the original text.
+pub(crate) fn token_spans(
+    text: &str,
+    ids: &[&str],
+    ignore_case: bool,
+) -> Vec<std::ops::Range<usize>> {
     let mut values: Vec<&str> = ids
+        .iter()
+        .copied()
         .filter(|value| value.chars().count() >= MASK_MIN_LEN)
         .collect();
     values.sort_unstable_by_key(|value| (std::cmp::Reverse(value.len()), *value));
     values.dedup();
-    let mut result = String::new();
-    // Match against the original text, so an overlapping shorter ID cannot consume an
-    // already-masked replacement (or change the boundaries used for a later match).
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
     let mut offset = 0;
     while offset < text.len() {
-        let rest = &text[offset..];
         let start = !text[..offset]
             .chars()
             .next_back()
             .is_some_and(char::is_alphanumeric);
         let found = values.iter().find(|value| {
+            let Some(head) = bytes.get(offset..offset + value.len()) else {
+                return false;
+            };
+            let same = if ignore_case {
+                head.eq_ignore_ascii_case(value.as_bytes())
+            } else {
+                head == value.as_bytes()
+            };
             start
-                && rest.starts_with(**value)
-                && !rest[value.len()..]
+                && same
+                && !text[offset + value.len()..]
                     .chars()
                     .next()
                     .is_some_and(char::is_alphanumeric)
         });
         if let Some(value) = found {
-            result.push_str(&mask_value(value));
+            spans.push(offset..offset + value.len());
             offset += value.len();
-        } else if let Some(c) = rest.chars().next() {
-            result.push(c);
-            offset += c.len_utf8();
+        } else {
+            offset += text[offset..].chars().next().map_or(1, char::len_utf8);
         }
     }
-    result
+    spans
 }
 
 /// Formats dump/export diagnostics as CRLF text, optionally masking all sections' IDs.

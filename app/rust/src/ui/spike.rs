@@ -780,7 +780,7 @@ fn responsive(form: &Form, _client: Size) {
 fn confirm_replica() -> Vec<Node> {
     let button = |id: u16, text: &str, primary: bool| {
         let (spec, min_w) = if primary {
-            (ButtonSpec::primary(text), theme::CONFIRM_PRIMARY_MIN_WIDTH)
+            (ButtonSpec::primary(text), theme::CONFIRM_WIDE_MIN_WIDTH)
         } else {
             (
                 ButtonSpec::outline(text),
