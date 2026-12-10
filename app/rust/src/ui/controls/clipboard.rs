@@ -1,10 +1,19 @@
-//! Owned Unicode clipboard transfer for compare row and whole-table copying.
-
 use super::*;
 
 pub(crate) fn copy_text(owner: HWND, text: &str) {
+    use super::super::msgbox::{self, Buttons, Icon};
     if let Err(error) = clipboard(owner, text) {
+        let message = format!("Could not copy to the clipboard. Try Copy again.\n\n{error}");
         win::record(error);
+        // SAFETY: Root query of a live window of this thread.
+        let root = unsafe { GetAncestor(owner, GA_ROOT) };
+        msgbox::show(
+            if root.is_invalid() { owner } else { root },
+            &message,
+            "Copy Error",
+            Buttons::Ok,
+            Icon::Error,
+        );
     }
 }
 
