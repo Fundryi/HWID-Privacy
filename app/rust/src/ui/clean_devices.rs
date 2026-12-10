@@ -19,12 +19,17 @@ use windows::Win32::Foundation::HWND;
 
 const OUTPUT: u16 = 1;
 const CLOSE: u16 = 2;
-const RECLEAN: u16 = 3;
+const SCAN_AGAIN: u16 = 3;
 const WHITELIST: u16 = 4;
 const AUTO_CLOSE_TIMER: usize = 1;
 // C# parity: CleanDevicesForm.cs:326. `ScheduleAutoClose(int delayMs = 1000)`.
 const AUTO_CLOSE_MS: u32 = 1000;
 const SEPARATOR: &str = "----------------------------------------";
+const NOT_CLOSED: &str =
+    "Not every device was removed, so this window stays open. Review the lines above.";
+const CLOSE_WHILE_SCANNING: &str =
+    "A scan is in progress and nothing has been removed yet. Close the window and stop the scan?";
+const CLOSE_WHILE_REMOVING: &str = "Devices are being removed. Devices already removed stay removed, and a removal in progress still finishes. Close the window and stop the remaining removals?";
 
 /// Shows the modal device cleaning window.
 pub fn show(owner: HWND) {
@@ -43,7 +48,7 @@ pub fn show(owner: HWND) {
 }
 
 /// Removes the selected devices of one scan (consumed: the snapshot is released afterwards).
-type Remove = Box<dyn FnOnce(&[usize], &Cancel, &dyn Fn(&str)) + Send>;
+type Remove = Box<dyn FnOnce(&[usize], &Cancel, &dyn Fn(&str)) -> bool + Send>;
 
 /// A finished scan as the window sees it.
 struct Found {
@@ -81,8 +86,10 @@ enum Msg {
     Scanned(Result<(Found, Result<Vec<GhostDevice>, String>), String>),
     /// One removal status line.
     Line(String),
-    /// Removal finished; `true` = `Yes (Autoclose)`.
-    Removed(bool),
+    Removed {
+        auto_close: bool,
+        complete: bool,
+    },
     /// A worker panicked; same path as a C# exception in `StartCleaningProcess`.
     Panic(String),
 }
@@ -91,6 +98,7 @@ struct State {
     scanner: fn() -> Result<Found, String>,
     /// C# `isProcessing`.
     busy: Cell<bool>,
+    removing: Cell<bool>,
     /// C# `ghostDevices` (display copy; the native snapshot stays inside `Scan`).
     devices: RefCell<Option<Vec<GhostDevice>>>,
     /// Stops further removals once the user confirms a close.
@@ -104,6 +112,7 @@ fn run(owner: HWND, scanner: fn() -> Result<Found, String>) {
     let state = Rc::new(State {
         scanner,
         busy: Cell::new(false),
+        removing: Cell::new(false),
         devices: RefCell::new(None),
         cancel: RefCell::new(Cancel::new()),
         prompting: Cell::new(false),
@@ -144,7 +153,7 @@ fn handle(form: &Form, st: &State, event: Event) -> bool {
     match event {
         Event::Created => start(form, st),
         Event::Click(CLOSE) => form.close(),
-        Event::Click(RECLEAN) => start(form, st),
+        Event::Click(SCAN_AGAIN) => start(form, st),
         Event::Click(WHITELIST) => manage_whitelist(form, st),
         Event::Timer(AUTO_CLOSE_TIMER) => {
             form.kill_timer(AUTO_CLOSE_TIMER);
@@ -169,12 +178,11 @@ fn handle(form: &Form, st: &State, event: Event) -> bool {
 
 /// C# `StartCleaningProcess` up to the scan.
 fn start(form: &Form, st: &State) {
-    // AD-29 (F20): Reclean during the auto-close delay keeps the window open.
     form.kill_timer(AUTO_CLOSE_TIMER);
     form.next_generation();
     *st.cancel.borrow_mut() = Cancel::new();
     st.busy.set(true);
-    for id in [RECLEAN, WHITELIST, CLOSE] {
+    for id in [SCAN_AGAIN, WHITELIST, CLOSE] {
         form.set_enabled(id, false);
     }
     form.edit_set_text(OUTPUT, "");
@@ -211,10 +219,17 @@ fn on_msg(form: &Form, st: &State, msg: Msg) {
         Msg::Scanned(Err(error)) | Msg::Panic(error) => fail(form, st, &error),
         Msg::Scanned(Ok((found, list))) => scanned(form, st, found, list),
         Msg::Line(line) => status(form, &line),
-        Msg::Removed(auto_close) => {
+        Msg::Removed {
+            auto_close,
+            complete,
+        } => {
             status(form, "\r\nDevice cleaning process completed.");
             if auto_close {
-                form.set_timer(AUTO_CLOSE_TIMER, AUTO_CLOSE_MS);
+                if complete {
+                    form.set_timer(AUTO_CLOSE_TIMER, AUTO_CLOSE_MS);
+                } else {
+                    status(form, NOT_CLOSED);
+                }
             }
             finish(form, st);
         }
@@ -242,9 +257,12 @@ fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, 
             return;
         }
     };
+    let auto_close_ok = errors.is_empty();
     if found.is_empty() {
         status(form, "No non-present devices were found.");
-        form.set_timer(AUTO_CLOSE_TIMER, AUTO_CLOSE_MS);
+        if auto_close_ok {
+            form.set_timer(AUTO_CLOSE_TIMER, AUTO_CLOSE_MS);
+        }
         return finish(form, st);
     }
     let (lines, removable) = scan_lines(&found, &list);
@@ -256,7 +274,9 @@ fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, 
                 form,
                 "\r\nAll devices are whitelisted. No devices need to be cleaned.",
             );
-            form.set_timer(AUTO_CLOSE_TIMER, AUTO_CLOSE_MS);
+            if auto_close_ok {
+                form.set_timer(AUTO_CLOSE_TIMER, AUTO_CLOSE_MS);
+            }
         } else {
             // Unclear devices are not whitelisted; the C# sentence would be false here. No
             // auto-close, so the `Presence unclear` lines stay readable.
@@ -272,13 +292,11 @@ fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, 
         return;
     }
     let auto_close = match answer {
-        confirm_removal::ConfirmResult::YesAutoClose => true,
-        confirm_removal::ConfirmResult::Yes => false,
-        confirm_removal::ConfirmResult::No => {
+        confirm_removal::ConfirmResult::RemoveAndClose => auto_close_ok,
+        confirm_removal::ConfirmResult::Remove => false,
+        confirm_removal::ConfirmResult::Cancel => {
             drop(remove); // F21: release the snapshot now.
             status(form, "\r\nOperation cancelled. No devices were removed.");
-            // C# parity: CleanDevicesForm.cs:268,285. No falls through to "completed".
-            status(form, "\r\nDevice cleaning process completed.");
             return finish(form, st);
         }
     };
@@ -286,6 +304,7 @@ fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, 
         return;
     };
     let cancel = st.cancel.borrow().clone();
+    st.removing.set(true);
     let spawned = std::thread::Builder::new()
         .name("device-remove".into())
         .spawn(move || {
@@ -294,10 +313,13 @@ fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, 
                 remove(&removable, &cancel, &|line| {
                     // false = the window is gone; nothing left to show the line in.
                     let _ = lines.post(Msg::Line(line.to_owned()));
-                });
+                })
             });
             let msg = match done {
-                Ok(()) => Msg::Removed(auto_close),
+                Ok(complete) => Msg::Removed {
+                    auto_close,
+                    complete,
+                },
                 Err(panic) => Msg::Panic(panic),
             };
             // false = the window is gone.
@@ -358,7 +380,8 @@ fn fail(form: &Form, st: &State, error: &str) {
 /// C# `finally` in `StartCleaningProcess`.
 fn finish(form: &Form, st: &State) {
     st.busy.set(false);
-    form.set_enabled(RECLEAN, true);
+    st.removing.set(false);
+    form.set_enabled(SCAN_AGAIN, true);
     let any = st.devices.borrow().as_ref().is_some_and(|d| !d.is_empty());
     form.set_enabled(WHITELIST, any);
     form.set_enabled(CLOSE, true);
@@ -370,10 +393,13 @@ fn close_request(form: &Form, st: &State) -> bool {
         return true;
     }
     st.prompting.set(true);
-    // C# parity: CleanDevicesForm.cs:124-131.
     let answer = msgbox::show(
         form.hwnd(),
-        "Operation in progress. Are you sure you want to close?",
+        if st.removing.get() {
+            CLOSE_WHILE_REMOVING
+        } else {
+            CLOSE_WHILE_SCANNING
+        },
         "Confirm Exit",
         Buttons::YesNo,
         Icon::Warning,
@@ -393,6 +419,7 @@ fn close_request(form: &Form, st: &State) -> bool {
 }
 
 fn manage_whitelist(form: &Form, st: &State) {
+    form.kill_timer(AUTO_CLOSE_TIMER);
     // Cloned so no borrow is held while the modal window pumps messages.
     let devices = st.devices.borrow().clone();
     match devices {
@@ -432,8 +459,7 @@ fn thread_error(error: std::io::Error) -> String {
 fn tree() -> Vec<Node> {
     let action = |id: u16, text: &str| {
         // C# parity: CleanDevicesForm.cs:176-191. ApplyStyle overrides the 12,4 padding.
-        // DESIGN.md 6: C# styles all three as primary; Reclean is the main action here.
-        let spec = if id == RECLEAN {
+        let spec = if id == SCAN_AGAIN {
             ButtonSpec::primary(text)
         } else {
             ButtonSpec::outline(text)
@@ -442,15 +468,12 @@ fn tree() -> Vec<Node> {
             .auto_size()
             .min(theme::ACTION_BUTTON_MIN)
             .padding(theme::SHARED_BUTTON_PADDING)
-            .margin(theme::ACTION_BUTTON_MARGIN)
+            .margin(theme::CLEANER_ACTION_MARGIN)
     };
     vec![
         Node::table(
             vec![Track::Percent(100.0)],
-            vec![
-                Track::Percent(100.0),
-                Track::Absolute(theme::ACTION_ROW_HEIGHT),
-            ],
+            vec![Track::Percent(100.0), Track::AutoSize],
             vec![
                 Node::panel(vec![
                     Node::leaf(
@@ -464,20 +487,21 @@ fn tree() -> Vec<Node> {
                     .fill(),
                 ])
                 .fill()
-                .padding(theme::OUTPUT_PANEL_PADDING)
+                .padding(theme::CLEANER_WELL_PADDING)
                 .back(theme::MAIN_BACKGROUND)
                 .cell(0, 0),
-                // Add order Close, Reclean, Manage Whitelist; right to left on screen.
                 Node::flow(
                     FlowDir::RightToLeft,
-                    false,
+                    true,
                     vec![
                         action(CLOSE, "Close"),
-                        action(RECLEAN, "Reclean"),
+                        action(SCAN_AGAIN, "Scan again"),
                         action(WHITELIST, "Manage Whitelist"),
                     ],
                 )
+                .auto_size()
                 .fill()
+                .min(theme::ACTION_ROW_MIN)
                 .padding(theme::ACTION_PANEL_PADDING)
                 .back(theme::BUTTON_PANEL_BACKGROUND)
                 .cell(0, 1),
@@ -595,6 +619,7 @@ mod tests {
                     }
                     REMOVAL_CANCELLED.store(cancel.is_cancelled(), Ordering::SeqCst);
                     REMOVAL_DONE.store(true, Ordering::SeqCst);
+                    false
                 }),
             })
         }
@@ -631,6 +656,7 @@ mod tests {
                     }
                     status("\r\nTotal devices removed: 0");
                     status(&format!("Failed to remove {} device(s)", selected.len()));
+                    false
                 }),
             })
         }
@@ -970,7 +996,8 @@ mod tests {
 
         type Log = Vec<String>;
         const DONE: &str = "Device cleaning process completed.";
-        const FOOTER: [&str; 3] = ["Manage Whitelist", "Reclean", "Close"];
+        const CANCELLED: &str = "Operation cancelled. No devices were removed.";
+        const FOOTER: [&str; 3] = ["Manage Whitelist", "Scan again", "Close"];
 
         fn drive_real(log: &mut Log) {
             let form = wait("Device Cleaning", 10, || top("Device Cleaning", false));
@@ -999,8 +1026,8 @@ mod tests {
                 ));
             } else {
                 if let Some(confirm) = top("Confirm Device Removal", false) {
-                    click(confirm, "No");
-                    wait_output(form, DONE, 1);
+                    click(confirm, "Cancel");
+                    wait_output(form, CANCELLED, 1);
                 }
                 post(form, WM_CLOSE, 0, 0);
                 gone("close", form);
@@ -1032,7 +1059,7 @@ mod tests {
             let _ = child(confirm, "Remove 1 ghost devices?");
             log.push(format!(
                 "confirm buttons: {}",
-                buttons(confirm, &["Yes (Autoclose)", "Yes", "No"])
+                buttons(confirm, &["Remove and close", "Remove", "Cancel"])
             ));
             shot(confirm, &format!("confirm-{dpi}dpi"));
             // Esc = No when the dialog is active; otherwise the No button by HWND, so the
@@ -1040,91 +1067,91 @@ mod tests {
             if active(ui_thread, confirm) {
                 key(confirm, VK_ESCAPE.0);
             } else {
-                click(confirm, "No");
+                click(confirm, "Cancel");
             }
-            let text = wait_output(form, DONE, 1);
+            let text = wait_output(form, CANCELLED, 1);
             save("fake-no.txt", &text);
             assert!(text.contains("\r\nOperation cancelled. No devices were removed.\r\n"));
-            wait_enabled(form, "Reclean");
+            assert!(!text.contains(DONE));
+            wait_enabled(form, "Scan again");
             assert!(enabled(child(form, "Close")) && enabled(child(form, "Manage Whitelist")));
             log.push(format!(
-                "Esc = No: cancelled + completed; footer {}",
+                "Esc = Cancel: cancelled, no completed line; footer {}",
                 buttons(form, &FOOTER)
             ));
             shot(form, &format!("clean-done-{dpi}dpi"));
 
-            // Enter must activate the focused confirmation choice after Tab, rather than
-            // always accepting Yes (Autoclose). Needs the keyboard focus, so it runs only while
-            // the dialog is the active window (the owner may be using the PC).
-            click(form, "Reclean");
+            click(form, "Scan again");
             let confirm = wait("confirm keyboard Yes", 10, || {
                 top("Confirm Device Removal", false)
             });
             std::thread::sleep(Duration::from_millis(300));
-            if active(ui_thread, confirm) && focus_text(ui_thread) == "Yes (Autoclose)" {
-                key(child(confirm, "Yes (Autoclose)"), VK_TAB.0);
+            if active(ui_thread, confirm) && focus_text(ui_thread) == "Remove and close" {
+                key(child(confirm, "Remove and close"), VK_TAB.0);
                 wait("Yes focus", 5, || {
-                    (focus_text(ui_thread) == "Yes").then_some(())
+                    (focus_text(ui_thread) == "Remove").then_some(())
                 });
-                key(child(confirm, "Yes"), VK_RETURN.0);
+                key(child(confirm, "Remove"), VK_RETURN.0);
                 wait_output(form, DONE, 1);
                 std::thread::sleep(Duration::from_millis(1100));
-                assert!(alive(form), "Enter on focused Yes chose Autoclose");
-                wait_enabled(form, "Reclean");
-                click(form, "Reclean");
+                assert!(
+                    alive(form),
+                    "Enter on focused Remove chose Remove and close"
+                );
+                wait_enabled(form, "Scan again");
+                click(form, "Scan again");
                 let confirm = wait("confirm keyboard No", 10, || {
                     top("Confirm Device Removal", false)
                 });
                 wait("initial confirm focus", 5, || {
-                    (focus_text(ui_thread) == "Yes (Autoclose)").then_some(())
+                    (focus_text(ui_thread) == "Remove and close").then_some(())
                 });
-                key(child(confirm, "Yes (Autoclose)"), VK_TAB.0);
+                key(child(confirm, "Remove and close"), VK_TAB.0);
                 wait("Yes focus", 5, || {
-                    (focus_text(ui_thread) == "Yes").then_some(())
+                    (focus_text(ui_thread) == "Remove").then_some(())
                 });
-                key(child(confirm, "Yes"), VK_TAB.0);
+                key(child(confirm, "Remove"), VK_TAB.0);
                 wait("No focus", 5, || {
-                    (focus_text(ui_thread) == "No").then_some(())
+                    (focus_text(ui_thread) == "Cancel").then_some(())
                 });
-                key(child(confirm, "No"), VK_RETURN.0);
-                let text = wait_output(form, DONE, 1);
+                key(child(confirm, "Cancel"), VK_RETURN.0);
+                let text = wait_output(form, CANCELLED, 1);
                 assert!(text.contains("Operation cancelled. No devices were removed."));
                 assert!(!text.contains("[DRY RUN] SetupDiRemoveDevice"));
-                wait_enabled(form, "Reclean");
+                wait_enabled(form, "Scan again");
                 log.push(
                     "Tab + Enter: focused Yes stays open; focused No cancels without removal"
                         .to_owned(),
                 );
             } else {
-                click(confirm, "No");
-                wait_output(form, DONE, 1);
-                wait_enabled(form, "Reclean");
+                click(confirm, "Cancel");
+                wait_output(form, CANCELLED, 1);
+                wait_enabled(form, "Scan again");
                 log.push(
                     "Tab + Enter check skipped: the dialog was not the active window".to_owned(),
                 );
             }
 
-            // -- 2. Yes (Autoclose) by HWND; Reclean inside the 1000 ms keeps the window (AD-29)
-            click(form, "Reclean");
+            click(form, "Scan again");
             let confirm = wait("confirm 2", 10, || top("Confirm Device Removal", false));
             std::thread::sleep(Duration::from_millis(200));
-            click(confirm, "Yes (Autoclose)");
+            click(confirm, "Remove and close");
             let text = wait_output(form, DONE, 1);
             save("fake-yes-autoclose.txt", &text);
             assert!(text.contains("[DRY RUN] SetupDiRemoveDevice: USB Input Device\r\n"));
             assert_eq!(text.matches("[DRY RUN]").count(), 1);
-            wait_enabled(form, "Reclean");
-            click(form, "Reclean");
+            wait_enabled(form, "Scan again");
+            click(form, "Scan again");
             let confirm = wait("confirm 3", 10, || top("Confirm Device Removal", false));
             std::thread::sleep(Duration::from_millis(1500));
-            assert!(alive(form), "the auto-close timer survived Reclean");
+            assert!(alive(form), "the auto-close timer survived Scan again");
             log.push(
-                "Enter = Yes (Autoclose): one dry-run line; Reclean within 1 s kept the window"
+                "Enter = Remove and close: one dry-run line; Scan again within 1 s kept the window"
                     .to_owned(),
             );
 
             // -- 3. plain Yes stays open
-            click(confirm, "Yes");
+            click(confirm, "Remove");
             let text = wait_output(form, DONE, 1);
             save("fake-yes.txt", &text);
             std::thread::sleep(Duration::from_millis(1500));
@@ -1187,7 +1214,7 @@ mod tests {
 
             // -- 5. close while busy, No: the scan result that arrived meanwhile still shows
             SLOW_SCAN.store(true, Ordering::SeqCst);
-            click(form, "Reclean");
+            click(form, "Scan again");
             post(form, WM_CLOSE, 0, 0);
             let ask = wait("Confirm Exit", 5, || top("Confirm Exit", true));
             log.push(format!("X while busy: {:?}", box_text(ask)));
@@ -1197,8 +1224,8 @@ mod tests {
             let confirm = wait("confirm after No", 10, || {
                 top("Confirm Device Removal", false)
             });
-            click(confirm, "No");
-            wait_output(form, DONE, 1);
+            click(confirm, "Cancel");
+            wait_output(form, CANCELLED, 1);
             log.push("Confirm Exit No: window stays, queued scan result shown after it".to_owned());
 
             // -- 6. real monitor moves (each sends WM_DPICHANGED); on a monitor above
@@ -1219,18 +1246,18 @@ mod tests {
                 }
                 seen.push(d);
                 shot(form, &format!("clean-done-{d}dpi"));
-                click(form, "Reclean");
+                click(form, "Scan again");
                 let confirm = wait("confirm (dpi)", 10, || top("Confirm Device Removal", false));
                 std::thread::sleep(Duration::from_millis(300));
                 log.push(format!(
                     "monitor {i}: confirm dpi {}, client {:?}, buttons {}",
                     dpi_of(confirm),
                     client(confirm),
-                    buttons(confirm, &["Yes (Autoclose)", "Yes", "No"])
+                    buttons(confirm, &["Remove and close", "Remove", "Cancel"])
                 ));
                 shot(confirm, &format!("confirm-{d}dpi"));
-                click(confirm, "No");
-                wait_output(form, DONE, 1);
+                click(confirm, "Cancel");
+                wait_output(form, CANCELLED, 1);
                 wait_enabled(form, "Manage Whitelist");
                 click(form, "Manage Whitelist");
                 let wl = wait("whitelist (dpi)", 10, || {
@@ -1263,7 +1290,7 @@ mod tests {
             // -- 7. corrupt whitelist file (AD-26)
             SLOW_SCAN.store(false, Ordering::SeqCst);
             std::fs::write(whitelist_file, b"null").unwrap();
-            click(form, "Reclean");
+            click(form, "Scan again");
             let err = wait("error box", 10, || top("Error", true));
             let err_text = box_text(err);
             answer(err, IDOK);
@@ -1277,7 +1304,7 @@ mod tests {
 
             // -- 8. close while busy, Yes
             SLOW_SCAN.store(true, Ordering::SeqCst);
-            click(form, "Reclean");
+            click(form, "Scan again");
             post(form, WM_CLOSE, 0, 0);
             let ask = wait("Confirm Exit 2", 5, || top("Confirm Exit", true));
             answer(ask, IDYES);
@@ -1292,14 +1319,17 @@ mod tests {
             let form = wait("Device Cleaning", 10, || top("Device Cleaning", false));
             let confirm = wait("confirm", 10, || top("Confirm Device Removal", false));
             std::thread::sleep(Duration::from_millis(200));
-            click(confirm, "Yes (Autoclose)");
-            wait_output(form, DONE, 1);
-            let seen = Instant::now();
-            gone("auto-close", form);
-            log.push(format!(
-                "Yes (Autoclose): closed {} ms after 'completed' was seen",
-                seen.elapsed().as_millis()
-            ));
+            click(confirm, "Remove and close");
+            let text = wait_output(form, "this window stays open", 1);
+            std::thread::sleep(Duration::from_millis(1500));
+            assert!(alive(form), "auto-closed after a failed (dry-run) removal");
+            assert!(text.contains(DONE));
+            click(form, "Close");
+            gone("cleaner", form);
+            log.push(
+                "Remove and close with a dry-run (not removed) device: no auto-close, Close closes"
+                    .to_owned(),
+            );
         }
 
         fn drive_owner_close(log: &mut Log) {
@@ -1308,7 +1338,7 @@ mod tests {
             });
             let form = wait("Device Cleaning", 10, || top("Device Cleaning", false));
             let confirm = wait("confirm", 10, || top("Confirm Device Removal", false));
-            click(confirm, "Yes");
+            click(confirm, "Remove");
             wait_output(form, "Waiting for owner close.", 1);
             // WM_CLOSE on the owner destroys its owned cleaner without a cleaner CloseRequest.
             post(owner, WM_CLOSE, 0, 0);

@@ -1122,8 +1122,8 @@ fn flow_place_row(
         .deflate(el.margin);
         let mut r = align_and_stretch(pref, cell, el.anchor);
         if dir == FlowDir::RightToLeft {
-            // C# parity: FlowLayout.ContainerProxy.RTLTranslateNoMarginSwap.
-            r.x = container_display.right() - r.x - r.w + el.margin.l - el.margin.r;
+            r.x = container_display.right() + container_display.x - r.x - r.w + el.margin.l
+                - el.margin.r;
         }
         if vertical {
             r = r.flip();

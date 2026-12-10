@@ -6,7 +6,7 @@ use super::msgbox::{self, Answer, Buttons, Icon};
 use super::theme;
 use super::window::{self, Event, FormSpec, FormStyle, WindowSize};
 use crate::clean::{self, devices::GhostDevice, whitelist as store};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use windows::Win32::Foundation::HWND;
 
@@ -16,7 +16,6 @@ const CANCEL: u16 = 2;
 const SAVE: u16 = 3;
 const RESET: u16 = 4;
 
-/// Shows the whitelist editor and returns true only after a successful save.
 pub fn show(owner: HWND, devices: &[GhostDevice]) -> bool {
     // C# parity: WhitelistDevicesForm.cs:129. C# reads a bad file as empty without a word;
     // here the error is shown once and every item starts unchecked.
@@ -38,8 +37,9 @@ pub fn show(owner: HWND, devices: &[GhostDevice]) -> bool {
         })
         .collect();
     let devices = devices.to_vec();
-    let saved = Rc::new(Cell::new(false));
-    let s = Rc::clone(&saved);
+    let stored = RefCell::new(whitelisted);
+    let changed = Rc::new(Cell::new(false));
+    let s = Rc::clone(&changed);
     let mut spec = FormSpec::new(TITLE, WindowSize::Client(theme::WHITELIST_CLIENT_SIZE));
     spec.min = Some(theme::WHITELIST_MIN_SIZE);
     spec.style = FormStyle::Sizable {
@@ -52,15 +52,7 @@ pub fn show(owner: HWND, devices: &[GhostDevice]) -> bool {
         let handled = crate::win::catch_panic(|| match event {
             Event::Created => form.list_set_items(LIST, &items),
             Event::Click(SAVE) => {
-                // C# parity: WhitelistDevicesForm.cs:144-158. Only the checked rows of this
-                // scan are kept; every other entry of the file is dropped.
-                let keep: Vec<GhostDevice> = form
-                    .list_checked(LIST)
-                    .iter()
-                    .zip(&devices)
-                    .filter(|(checked, _)| **checked)
-                    .map(|(_, d)| d.clone())
-                    .collect();
+                let keep = merged(&stored.borrow(), &devices, &form.list_checked(LIST));
                 match store::save_whitelist(&keep) {
                     Ok(()) => {
                         s.set(true);
@@ -72,16 +64,16 @@ pub fn show(owner: HWND, devices: &[GhostDevice]) -> bool {
             Event::Click(RESET) => {
                 let answer = msgbox::show(
                     form.hwnd(),
-                    "Are you sure you want to reset the whitelist? This will remove all whitelisted devices.",
+                    "Reset the whitelist? All whitelisted devices are removed from it now. Cancel in this window cannot undo it.",
                     "Confirm Reset",
-                    Buttons::YesNo,
+                    Buttons::YesNoDefaultNo,
                     Icon::Warning,
                 );
                 if answer == Answer::Yes {
-                    // C# parity: WhitelistDevicesForm.cs:168-172. Deleted at once; Cancel
-                    // does not undo it.
                     match store::reset_whitelist() {
                         Ok(()) => {
+                            stored.borrow_mut().clear();
+                            s.set(true);
                             for i in 0..devices.len() {
                                 form.list_set_checked(LIST, i, false);
                             }
@@ -100,9 +92,27 @@ pub fn show(owner: HWND, devices: &[GhostDevice]) -> bool {
     });
     if let Err(error) = shown {
         msgbox::show(owner, &error.to_string(), "Error", Buttons::Ok, Icon::Error);
-        return false;
     }
-    saved.get()
+    changed.get()
+}
+
+fn merged(stored: &[GhostDevice], devices: &[GhostDevice], checked: &[bool]) -> Vec<GhostDevice> {
+    stored
+        .iter()
+        .filter(|entry| {
+            !devices
+                .iter()
+                .any(|device| device.hardware_id == entry.hardware_id)
+        })
+        .cloned()
+        .chain(
+            devices
+                .iter()
+                .zip(checked)
+                .filter(|(_, checked)| **checked)
+                .map(|(device, _)| device.clone()),
+        )
+        .collect()
 }
 
 /// A whitelist write that did not happen: never shown as success, the window stays open.
@@ -135,7 +145,7 @@ fn tree() -> Vec<Node> {
             .auto_size()
             .min(theme::ACTION_BUTTON_MIN)
             .padding(theme::SHARED_BUTTON_PADDING)
-            .margin(theme::ACTION_BUTTON_MARGIN)
+            .margin(theme::CLEANER_ACTION_MARGIN)
     };
     let list = ListSpec {
         font: theme::WHITELIST_LIST_FONT,
@@ -147,11 +157,7 @@ fn tree() -> Vec<Node> {
     vec![
         Node::table(
             vec![Track::Percent(100.0)],
-            vec![
-                Track::AutoSize,
-                Track::Percent(100.0),
-                Track::Absolute(theme::ACTION_ROW_HEIGHT),
-            ],
+            vec![Track::AutoSize, Track::Percent(100.0), Track::AutoSize],
             vec![
                 Node::leaf(
                     0,
@@ -167,19 +173,21 @@ fn tree() -> Vec<Node> {
                 .cell(0, 0),
                 Node::panel(vec![Node::leaf(LIST, Ctl::CheckedList(list)).fill()])
                     .fill()
-                    .padding(theme::OUTPUT_PANEL_PADDING)
+                    .padding(theme::CLEANER_WELL_PADDING)
                     .cell(0, 1),
                 // Add order Cancel, Save, Reset: visual Reset / Save / Cancel, tab order as added.
                 Node::flow(
                     FlowDir::RightToLeft,
-                    false,
+                    true,
                     vec![
                         action(CANCEL, "Cancel"),
                         action(SAVE, "Save Whitelist"),
                         action(RESET, "Reset Whitelist"),
                     ],
                 )
+                .auto_size()
                 .fill()
+                .min(theme::ACTION_ROW_MIN)
                 .padding(theme::ACTION_PANEL_PADDING)
                 .back(theme::BUTTON_PANEL_BACKGROUND)
                 .cell(0, 2),
@@ -216,6 +224,37 @@ mod tests {
             len
         );
         crate::win::wide::from_wide(&text)
+    }
+
+    fn device(hardware_id: &str) -> GhostDevice {
+        GhostDevice {
+            name: "True".to_owned(),
+            description: format!("Fabricated {hardware_id}"),
+            hardware_id: hardware_id.to_owned(),
+            class: "USB".to_owned(),
+            instance_id: format!(r"USB\{hardware_id}\5&1A2B3C4D&0&2"),
+            presence: clean::devices::Presence::Absent,
+        }
+    }
+
+    #[test]
+    fn save_keeps_entries_of_devices_outside_the_scan() {
+        let stored = [
+            device("UNPLUGGED"),
+            device("SCANNED_KEPT"),
+            device("SCANNED_DROPPED"),
+        ];
+        let scanned = [
+            device("SCANNED_KEPT"),
+            device("SCANNED_DROPPED"),
+            device("NEW"),
+        ];
+        let ids: Vec<_> = merged(&stored, &scanned, &[true, false, true])
+            .into_iter()
+            .map(|d| d.hardware_id)
+            .collect();
+        assert_eq!(ids, ["UNPLUGGED", "SCANNED_KEPT", "NEW"]);
+        assert!(merged(&[], &scanned, &[false; 3]).is_empty());
     }
 
     #[test]

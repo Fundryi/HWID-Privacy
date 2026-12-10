@@ -44,7 +44,7 @@ use windows::{
             },
             Input::KeyboardAndMouse::{
                 EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, SetFocus, VK_CONTROL,
-                VK_ESCAPE, VK_MENU, VK_RETURN,
+                VK_ESCAPE, VK_MENU, VK_RETURN, VK_SPACE,
             },
             WindowsAndMessaging::{
                 BeginDeferWindowPos, CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW,
@@ -2259,6 +2259,18 @@ pub fn pump_until(done: impl Fn() -> bool) {
     }
 }
 
+fn is_held_activation(msg: &MSG) -> bool {
+    const PREVIOUS_KEY_STATE: isize = 1 << 30;
+    if msg.lParam.0 & PREVIOUS_KEY_STATE == 0 {
+        return false;
+    }
+    let vk = msg.wParam.0 as u16;
+    // SAFETY: Reads this UI thread's focus window.
+    let focus = unsafe { GetFocus() };
+    (vk == VK_RETURN.0 && !controls::is_input(focus))
+        || (vk == VK_SPACE.0 && controls::is_button(focus))
+}
+
 /// Enter, Esc, and Tab handling for kit forms (WinForms `ProcessDialogKey`).
 pub(super) fn pre_translate(msg: &MSG) -> bool {
     if msg.hwnd.is_invalid() {
@@ -2281,6 +2293,9 @@ pub(super) fn pre_translate(msg: &MSG) -> bool {
                 return false;
             }
         }
+    }
+    if msg.message == WM_KEYDOWN && is_held_activation(msg) {
+        return true;
     }
     if msg.message == WM_KEYDOWN {
         let vk = msg.wParam.0 as u16;
