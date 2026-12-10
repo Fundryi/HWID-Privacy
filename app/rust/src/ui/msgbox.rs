@@ -289,6 +289,14 @@ fn tree(text: &str, icon: Icon, buttons: Buttons, well: bool) -> Vec<Node> {
     ]
 }
 
+pub(super) fn disable_close(hwnd: HWND) {
+    // SAFETY: Menu handle of our own window; the item id is a system command.
+    unsafe {
+        let menu = GetSystemMenu(hwnd, false);
+        let _ = EnableMenuItem(menu, SC_CLOSE, MF_BYCOMMAND | MF_GRAYED);
+    }
+}
+
 fn themed(
     owner: HWND,
     text: &str,
@@ -335,11 +343,7 @@ fn themed(
                     }
                     if buttons == Buttons::YesNo {
                         // Like the native Yes/No box: no X, no Esc.
-                        // SAFETY: Menu handle of our own window; the item id is a system command.
-                        unsafe {
-                            let menu = GetSystemMenu(form.hwnd(), false);
-                            let _ = EnableMenuItem(menu, SC_CLOSE, MF_BYCOMMAND | MF_GRAYED);
-                        }
+                        disable_close(form.hwnd());
                     }
                 }
                 Event::Click(id) => {

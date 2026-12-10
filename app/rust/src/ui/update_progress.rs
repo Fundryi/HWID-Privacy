@@ -4,11 +4,6 @@
 //! shows `⟳ Checking...` while the check runs, then the no-update box, the error box, or the
 //! Yes/No prompt; after Yes the progress window and the restart. Here the check runs on a
 //! worker and reports to a hidden form, so the UI stays live like the C# `await`.
-//!
-//! Progress window timing (AD-34 proposal): `update::check` already downloaded the file, so
-//! after Yes the window replays the C# states from the retained file, each painted once:
-//! `Preparing download...`, then `Downloading new version...` with the final MB line, then the
-//! C# end state held 500 ms, then the install. No network traffic after Yes.
 
 use super::controls::{self, Ctl, LabelSpec};
 use super::layout::{Anchor, Node, Size, Track};
@@ -28,14 +23,17 @@ pub const UPDATES_TEXT: &str = "Updates";
 const CHECKING_TEXT: &str = "Checking...";
 const PROMPT: &str = "A new version is available. Do you want to update now?\n\n\
                       The application will restart after the update.";
+const READY_TEXT: &str = "Update downloaded";
+const READY_DETAIL: &str = "Download completed successfully";
+const INSTALL_TEXT: &str = "Installing update...";
+const INSTALL_DETAIL: &str = "The app restarts when it is done";
+const FAILED_TEXT: &str = "Update failed";
 
 const LABEL: u16 = 1;
 const BAR: u16 = 2;
 const DETAIL: u16 = 3;
 const ICON: u16 = 4;
 const STEP_TIMER: usize = 1;
-/// `USER_TIMER_MINIMUM`. `WM_PAINT` is retrieved before `WM_TIMER`, so every replayed state is
-/// painted before the next one replaces it.
 const PAINT_MS: u32 = 10;
 // C# parity: Services/AutoUpdateService.cs:244 (`await Task.Delay(500)` after completion).
 const HOLD_MS: u32 = 500;
@@ -48,7 +46,6 @@ enum Msg {
 struct Flow {
     button: HWND,
     cancel: Cancel,
-    /// Replay steps already shown after Yes (0 = still checking).
     step: Cell<u8>,
     pending: RefCell<Option<Downloaded>>,
 }
@@ -188,7 +185,6 @@ fn start(owner: HWND, button: HWND, downloaded: Option<Downloaded>) -> Result<()
         return Err(win::Error::msg("Update window", "window closed before the check").to_string());
     };
     if let Some(downloaded) = downloaded {
-        // Use the same prompt, replay and install path as a manual check, without a worker GET.
         let _delivered = poster.post(Msg::Checked(Ok(UpdateCheck::Available(downloaded))));
         return Ok(());
     }
@@ -229,19 +225,11 @@ fn spec() -> FormSpec {
 }
 
 fn nodes() -> Vec<Node> {
-    // C# parity: Services/AutoUpdateService.cs:158-183 (same three texts and states). Layout
-    // per DESIGN.md 16: app icon, the step as the heading, the status line under it in its
-    // status color, the progress pill across the bottom.
     let texts = Node::panel(vec![
         Node::leaf(
             LABEL,
             Ctl::Label(
-                LabelSpec::new(
-                    "Preparing download...",
-                    theme::UPDATE_LABEL_FONT,
-                    theme::UPDATE_TEXT,
-                )
-                .ellipsis(),
+                LabelSpec::new(READY_TEXT, theme::UPDATE_LABEL_FONT, theme::UPDATE_TEXT).ellipsis(),
             ),
         )
         .top()
@@ -257,7 +245,7 @@ fn nodes() -> Vec<Node> {
     .fill()
     .auto_size()
     .margin(theme::NO_PAD)
-    .cell(1, 0);
+    .cell(1, 1);
     let icon = Node::leaf(ICON, Ctl::AppIcon)
         .size(Size {
             w: theme::UPDATE_ICON_SIZE,
@@ -265,17 +253,22 @@ fn nodes() -> Vec<Node> {
         })
         .anchor(Anchor::TOP)
         .margin(theme::UPDATE_ICON_MARGIN)
-        .cell(0, 0);
+        .cell(0, 1);
     // The bar sits in the text column, so icon, texts and bar share one left margin.
     let bar = Node::leaf(BAR, Ctl::Progress)
         .height(theme::PROGRESS_BAR_HEIGHT)
         .anchor(Anchor(Anchor::TOP.0 | Anchor::LEFT.0 | Anchor::RIGHT.0))
         .margin(theme::UPDATE_BAR_MARGIN)
-        .cell(1, 1);
+        .cell(1, 2);
     vec![
         Node::table(
             vec![Track::AutoSize, Track::Percent(100.0)],
-            vec![Track::AutoSize, Track::AutoSize],
+            vec![
+                Track::Percent(50.0),
+                Track::AutoSize,
+                Track::AutoSize,
+                Track::Percent(50.0),
+            ],
             vec![icon, texts, bar],
         )
         .fill()
@@ -291,8 +284,6 @@ fn handle(flow: &Flow, form: &Form, event: Event) -> bool {
             Err(_) => win::record(win::Error::msg("Update window", "unknown worker message")),
         },
         Event::Timer(STEP_TIMER) => step(flow, form),
-        // The window only shows for the last second before the restart; closing it then would
-        // drop the retained download mid-install (C# has no cancel either).
         Event::CloseRequest => return false,
         Event::Destroyed => flow.cancel.cancel(),
         _ => {}
@@ -336,8 +327,14 @@ fn checked(flow: &Flow, form: &Form, result: Result<UpdateCheck, String>) {
     }
     *flow.pending.borrow_mut() = Some(downloaded);
     flow.step.set(1);
+    form.progress_marquee(BAR, false);
+    form.progress_set(BAR, 100);
+    form.set_text(LABEL, READY_TEXT);
+    form.set_label_color(DETAIL, theme::SUCCESS);
+    form.set_text(DETAIL, READY_DETAIL);
+    msgbox::disable_close(form.hwnd());
     form.show();
-    form.set_timer(STEP_TIMER, PAINT_MS);
+    form.set_timer(STEP_TIMER, HOLD_MS);
 }
 
 fn step(flow: &Flow, form: &Form) {
@@ -346,45 +343,14 @@ fn step(flow: &Flow, form: &Form) {
     flow.step.set(step + 1);
     match step {
         1 => {
-            if let Some(downloaded) = flow.pending.borrow().as_ref() {
-                replay(form, downloaded);
-            }
+            form.set_text(LABEL, INSTALL_TEXT);
+            form.set_label_color(DETAIL, theme::SECONDARY);
+            form.set_text(DETAIL, INSTALL_DETAIL);
+            form.progress_marquee(BAR, true);
             form.set_timer(STEP_TIMER, PAINT_MS);
         }
-        2 => {
-            // C# parity: Services/AutoUpdateService.cs:238-244. Status map: done = SUCCESS.
-            form.progress_set(BAR, 100);
-            form.set_text(LABEL, "Preparing to restart...");
-            form.set_label_color(DETAIL, theme::SUCCESS);
-            form.set_text(DETAIL, "Download completed successfully");
-            form.set_timer(STEP_TIMER, HOLD_MS);
-        }
-        3 => install(flow, form),
+        2 => install(flow, form),
         _ => {}
-    }
-}
-
-/// The C# download loop's last state, from the file the check retained.
-fn replay(form: &Form, downloaded: &Downloaded) {
-    // C# parity: Services/AutoUpdateService.cs:192-193.
-    form.set_text(LABEL, "Downloading new version...");
-    form.progress_set(BAR, 0);
-    let size = downloaded.size;
-    // C# parity: Services/AutoUpdateService.cs:211 (an empty body never enters the loop).
-    if size == 0 {
-        return;
-    }
-    // C# parity: Services/AutoUpdateService.cs:202,216 (`ContentLength ?? 0`, then `> 0`).
-    match downloaded.content_length().filter(|&total| total > 0) {
-        Some(total) => {
-            form.progress_set(BAR, percent(size, total).min(100));
-            form.set_text(DETAIL, &progress_text(size, total));
-        }
-        None => {
-            // C# parity: Services/AutoUpdateService.cs:228 (Marquee stays on to the end).
-            form.progress_marquee(BAR, true);
-            form.set_text(DETAIL, &downloaded_text(size));
-        }
     }
 }
 
@@ -410,6 +376,10 @@ fn install(flow: &Flow, form: &Form) {
 fn installed(flow: &Flow, form: &Form, result: Result<(), String>) {
     // `install_and_restart` exits on success; an `Ok` return still ends the flow cleanly.
     if let Err(error) = result {
+        form.progress_marquee(BAR, false);
+        form.progress_set(BAR, 0);
+        form.set_text(LABEL, FAILED_TEXT);
+        form.set_text(DETAIL, "");
         // C# parity: Services/AutoUpdateService.cs:279-280 (box over the open progress window).
         msgbox::show(
             active_owner(),
@@ -447,54 +417,9 @@ fn restore(button: HWND) {
     controls::set_text(button, UPDATES_TEXT);
 }
 
-/// C# `(int)((downloadedBytes * 100) / totalBytes)`; `total` is non-zero.
-fn percent(done: u64, total: u64) -> u32 {
-    u32::try_from(done.saturating_mul(100) / total).unwrap_or(u32::MAX)
-}
-
-/// C# `$"{downloadedMB:F1} MB / {totalMB:F1} MB ({progressPercentage}%)"`.
-fn progress_text(done: u64, total: u64) -> String {
-    format!(
-        "{} MB / {} MB ({}%)",
-        mb(done),
-        mb(total),
-        percent(done, total)
-    )
-}
-
-/// C# `$"Downloaded: {downloadedMB:F1} MB"`.
-fn downloaded_text(done: u64) -> String {
-    format!("Downloaded: {} MB", mb(done))
-}
-
-/// .NET 10 invariant `F1` of `bytes / 1024.0 / 1024.0`, including ties-to-even.
-// C# parity: Services/AutoUpdateService.cs:221-223,229-230; HWIDChecker.csproj:17.
-fn mb(bytes: u64) -> String {
-    format!("{:.1}", bytes as f64 / 1024.0 / 1024.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn progress_texts_match_dotnet_f1() {
-        assert_eq!(mb(0), "0.0");
-        assert_eq!(mb(52_428), "0.0");
-        assert_eq!(mb(52_429), "0.1");
-        // .NET 10 F1 uses ties-to-even, with the invariant decimal separator.
-        assert_eq!(mb(1_310_720), "1.2");
-        assert_eq!(mb(2_359_296), "2.2");
-        assert_eq!(mb(2_883_584), "2.8");
-        assert_eq!(mb(256 * 1_048_576), "256.0");
-        assert_eq!(progress_text(1_310_720, 2_621_440), "1.2 MB / 2.5 MB (50%)");
-        assert_eq!(
-            progress_text(5_452_595, 5_452_595),
-            "5.2 MB / 5.2 MB (100%)"
-        );
-        assert_eq!(progress_text(999, 1_000), "0.0 MB / 0.0 MB (99%)");
-        assert_eq!(downloaded_text(15_728_640), "Downloaded: 15.0 MB");
-    }
 
     /// The update window's three states on a real window, no network: captured for the
     /// DESIGN.md 16 review. `cargo test --locked --lib -- --ignored ui::update_progress::tests::wp19_layout --nocapture`
@@ -517,23 +442,8 @@ mod tests {
             crate::ui::window::pump_until(|| Instant::now() >= end);
             crate::ui::window::pump_until(|| true);
         };
-        let states: [(&str, &str, &str, u32, bool); 3] = [
-            ("update-1-preparing", "Preparing download...", "", 0, false),
-            (
-                "update-2-downloading",
-                "Downloading new version...",
-                "2.5 MB / 5.2 MB (48%)",
-                48,
-                false,
-            ),
-            (
-                "update-3-restart",
-                "Preparing to restart...",
-                "Download completed successfully",
-                100,
-                true,
-            ),
-        ];
+        let states: [(&str, &str, &str, u32, bool); 1] =
+            [("update-1-ready", READY_TEXT, READY_DETAIL, 100, true)];
         for (name, label, detail, pos, done) in states {
             form.set_text(LABEL, label);
             form.set_label_color(
@@ -555,7 +465,9 @@ mod tests {
             );
             println!("RESULT {name}: {shot:?}");
         }
-        // Marquee (unknown length) for the review of the moving block.
+        form.set_text(LABEL, INSTALL_TEXT);
+        form.set_label_color(DETAIL, theme::SECONDARY);
+        form.set_text(DETAIL, INSTALL_DETAIL);
         form.progress_marquee(BAR, true);
         pump(300);
         println!(
