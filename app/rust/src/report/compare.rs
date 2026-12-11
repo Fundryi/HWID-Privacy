@@ -825,6 +825,8 @@ pub struct EntityChange {
     pub after_position: Option<usize>,
     pub before_name: Option<String>,
     pub after_name: Option<String>,
+    pub before_heading: Option<String>,
+    pub after_heading: Option<String>,
     pub kind: Kind,
     pub fields: Vec<FieldChange>,
     pub is_header: bool,
@@ -1161,7 +1163,11 @@ fn entity_change(
     let kind = match (before, after) {
         (None, _) => Kind::Added,
         (_, None) => Kind::Removed,
-        (Some((i, _)), Some((j, _))) if i != j => Kind::Moved,
+        (Some((_, old)), Some((_, new)))
+            if !old.heading.is_empty() && !new.heading.is_empty() && old.heading != new.heading =>
+        {
+            Kind::Moved
+        }
         _ if fields.iter().any(|f| f.kind != Kind::Same) => Kind::Changed,
         _ => Kind::Same,
     };
@@ -1171,6 +1177,8 @@ fn entity_change(
         after_position: after.map(|(i, _)| i),
         before_name: before.map(|(_, e)| e.name.clone()),
         after_name: after.map(|(_, e)| e.name.clone()),
+        before_heading: before.map(|(_, e)| e.heading.clone()),
+        after_heading: after.map(|(_, e)| e.heading.clone()),
         kind,
         fields,
         is_header,
@@ -1302,8 +1310,8 @@ pub fn compare_with(
         text.push_str(title);
         text.push_str("\r\n");
         for entity in groups.iter().filter(|e| e.kind == Kind::Moved) {
-            if let (Some(i), Some(j)) = (entity.before_position, entity.after_position) {
-                text.push_str(&format!("  moved   Entity {}  ->  {}\r\n", i + 1, j + 1));
+            if let (Some(old), Some(new)) = (&entity.before_heading, &entity.after_heading) {
+                text.push_str(&format!("  moved   {old}  ->  {new}\r\n"));
             }
         }
         if rows.iter().all(|(kind, _, _)| *kind == Kind::Same) {

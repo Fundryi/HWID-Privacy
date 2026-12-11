@@ -205,14 +205,17 @@ impl TableData {
                     x += title_width;
                     if !section {
                         x += gap;
+                        let position_end = (x + position_width)
+                            .min(end - (reserve - position_width - gap))
+                            .max(x);
                         paint_text(
                             dc,
                             &row.position,
                             small,
-                            span(x, (x + position_width).min(end)),
+                            span(x, position_end),
                             theme::FAINT,
                         );
-                        x += position_width;
+                        x = position_end;
                         paint_tag(
                             dc,
                             row,

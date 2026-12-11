@@ -20,17 +20,41 @@ pub(crate) fn kind_text(kind: Kind) -> &'static str {
 }
 
 pub(super) fn position(before: &str, after: &str, kind: Kind) -> String {
-    if kind != Kind::Moved || before == after {
-        return if before.is_empty() { after } else { before }.to_owned();
+    let current = if after.is_empty() { before } else { after };
+    if kind != Kind::Moved || before == after || before.is_empty() || after.is_empty() {
+        return current.to_owned();
     }
-    let prefix = before.trim_end_matches(|c: char| c.is_ascii_digit());
-    let after_prefix = after.trim_end_matches(|c: char| c.is_ascii_digit());
-    let destination = if prefix == after_prefix && prefix.len() < before.len() {
-        &after[prefix.len()..]
-    } else {
-        after
-    };
-    format!("{before} -> {destination}")
+    let (from, to) = slots(before, after).unwrap_or((before, after));
+    format!("{current} (moved {from} → {to})")
+}
+
+fn slots<'a>(before: &'a str, after: &'a str) -> Option<(&'a str, &'a str)> {
+    let digit = |s: &str, at: usize| s.as_bytes().get(at).is_some_and(u8::is_ascii_digit);
+    let mut prefix = before
+        .char_indices()
+        .zip(after.chars())
+        .find(|((_, a), b)| a != b)
+        .map_or(before.len().min(after.len()), |((i, _), _)| i);
+    while prefix > 0 && digit(before, prefix - 1) {
+        prefix -= 1;
+    }
+    let (before, after) = (&before[prefix..], &after[prefix..]);
+    let mut suffix = before
+        .chars()
+        .rev()
+        .zip(after.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum::<usize>();
+    while suffix > 0 && digit(before, before.len() - suffix) {
+        suffix -= 1;
+    }
+    let (from, to) = (
+        &before[..before.len() - suffix],
+        &after[..after.len() - suffix],
+    );
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    (number(from) && number(to)).then_some((from, to))
 }
 
 pub(super) fn verdict(table: &Table) -> String {
