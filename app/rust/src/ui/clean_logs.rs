@@ -184,7 +184,7 @@ fn finish(form: &Form, state: &State, outcome: CleanOutcome) {
         CleanOutcome::Failed(error) => {
             form.edit_append_batch(
                 OUTPUT,
-                &[&format!("Error in Log Cleaning Process: {error}\r\n")],
+                &[&format!("Error in log cleaning process: {error}\r\n")],
             );
             // Raised after the worker result: the box belongs to the active window (8.5).
             msgbox::show(
@@ -297,7 +297,7 @@ fn handle(form: &Form, state: &State, event: Event, cleaner: Cleaner) -> bool {
                         };
                         let outcome = cleaner(cancel, &status);
                         if let CleanOutcome::Failed(error) = &outcome {
-                            status(&format!("Error in Cleaning Process: {error}"));
+                            status(&format!("Error in cleaning process: {error}"));
                         }
                         outcome
                     })

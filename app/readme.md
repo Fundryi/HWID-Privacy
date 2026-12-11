@@ -131,9 +131,9 @@ Operational note:
    - `Refresh` to rescan
    - `Export` to export all section data and diagnostics
    - `Mask IDs` to hide identifiers in the view, Copy, and Export
-   - `Compare now` / `Compare files` for before/after reports
+   - `Compare Now` / `Compare Files` for before/after reports
    - `Clean Devices` / `Clean Logs` for maintenance tasks
-   - `Updates` to check/download updates; `Auto Update` enables the optional startup check
+   - `Updates` to check/download updates; `Check Updates on Start` enables the optional startup check
 5. For cleaning:
    - `Clean Devices` opens a device-focused cleanup flow with whitelist support.
    - `Clean Logs` opens a log-focused cleanup flow with live progress and end-of-run overview.

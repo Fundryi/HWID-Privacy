@@ -16,7 +16,7 @@ A Windows 10/11 app that lists the hardware identifiers these guides change, exp
 
 ![HWIDChecker main window with Mask IDs on: serials, MACs and GUIDs show as X](site/screenshots/main-masked.png)
 
-![Compare files: before and after export side by side. Green: identifier changed. Red: unique identifier still the same.](site/screenshots/compare.png)
+![Compare Files: before and after export side by side. Green: identifier changed. Red: unique identifier still the same.](site/screenshots/compare.png)
 
 ---
 

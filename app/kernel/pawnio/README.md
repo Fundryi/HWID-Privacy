@@ -2,7 +2,7 @@
 
 The code is checked with fake devices and a pin test only. **The embedded setup has not been run, and no live PawnIO device, module initialization or SMBus transaction was performed.** Do not treat a green Rust gate as hardware or lifecycle acceptance.
 
-The existing `Deep hardware information` option requests this source only for a collection containing RAM, with a clear cached gate and fresh gates before install, open, module initialization and each slot. OFF and non-RAM filters do not touch PawnIO. No CLI preparation switch and no runtime download exist.
+The existing `Deep Hardware Information` option requests this source only for a collection containing RAM, with a clear cached gate and fresh gates before install, open, module initialization and each slot. OFF and non-RAM filters do not touch PawnIO. No CLI preparation switch and no runtime download exist.
 
 ## Embedded artifacts and session lifecycle
 

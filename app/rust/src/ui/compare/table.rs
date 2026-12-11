@@ -820,7 +820,7 @@ mod tests {
         assert!(masked.rows.iter().any(|r| r.id == date.id));
         let words = text::export(&masked, Path::new("a"), Path::new("b"), &|s| s);
         assert!(
-            words.contains("Showing: Text changed, Devices, All\r\n"),
+            words.contains("Showing: Text Changed, Devices, All\r\n"),
             "{words}"
         );
         assert!(words.contains("  changed   Install Date"), "{words}");

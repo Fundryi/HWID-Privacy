@@ -209,7 +209,7 @@ impl Scan {
                 Ok(devices) => devices,
                 Err(error) => {
                     status(whitelist::READ_FAILURE);
-                    status(&format!("Error in Cleaning Process: {error}"));
+                    status(&format!("Error in cleaning process: {error}"));
                     return false;
                 }
             };
@@ -262,7 +262,7 @@ impl Scan {
         }));
         result.unwrap_or_else(|panic| {
             status(&format!(
-                "Error in Cleaning Process: {}",
+                "Error in cleaning process: {}",
                 panic_message(panic.as_ref())
             ));
             false
@@ -286,7 +286,7 @@ fn remove_selected(
     // Validate the entire selection before any side effect; indices cannot supply native tokens.
     if selected.iter().any(|&index| index >= devices.len()) {
         status(&format!(
-            "Error in Cleaning Process: {}",
+            "Error in cleaning process: {}",
             Error::msg("Device selection", "index outside this scan")
         ));
         return false;

@@ -18,7 +18,7 @@ use windows::Win32::Foundation::HWND;
 /// The Updates button text at rest.
 pub const UPDATES_TEXT: &str = "Updates";
 pub const CHECKING_TEXT: &str = "Checking...";
-pub const UPDATE_AVAILABLE_TEXT: &str = "Update available";
+pub const UPDATE_AVAILABLE_TEXT: &str = "Update Available";
 const PROMPT: &str = "A new version is available. Do you want to update now?\n\n\
                       The application will restart after the update.";
 const READY_TEXT: &str = "Update downloaded";

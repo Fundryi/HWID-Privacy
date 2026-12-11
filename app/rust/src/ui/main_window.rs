@@ -291,8 +291,8 @@ fn compare_exports(form: &Form, state: &State, button: u16) {
 
 fn compare_buttons(form: &Form, state: &State) {
     for (id, caption) in [
-        (COMPARE_NOW, "Compare now"),
-        (COMPARE_EXPORTS, "Compare files"),
+        (COMPARE_NOW, "Compare Now"),
+        (COMPARE_EXPORTS, "Compare Files"),
     ] {
         let text = if state.comparing.get() == Some(id) {
             "Comparing..."
@@ -845,7 +845,7 @@ fn sidebar_items(tree: &Node, dpi: u32) -> i32 {
         .into_iter()
         .filter_map(|id| tree.find(id))
         .flat_map(|node| {
-            ["Compare now", "Compare files", "Comparing...", "Loading..."]
+            ["Compare Now", "Compare Files", "Comparing...", "Loading..."]
                 .map(|text| button_need(node, Some(text), dpi))
         })
         .max()
@@ -1114,14 +1114,14 @@ fn tools_block(item_w: i32) -> Node {
     };
     let toggle = row(
         STARTUP_UPDATES,
-        ButtonSpec::sidebar("Check updates on start")
+        ButtonSpec::sidebar("Check Updates on Start")
             .icon(glyph::SYNC)
             .toggle(),
         1,
     );
     let deep = row(
         DEEP_INFORMATION,
-        ButtonSpec::sidebar("Deep hardware information")
+        ButtonSpec::sidebar("Deep Hardware Information")
             .icon(glyph::CPU)
             .toggle(),
         2,
@@ -1146,7 +1146,7 @@ fn tools_block(item_w: i32) -> Node {
     };
     let compare_now = compare(
         COMPARE_NOW,
-        "Compare now",
+        "Compare Now",
         0,
         left,
         Pad {
@@ -1158,7 +1158,7 @@ fn tools_block(item_w: i32) -> Node {
     );
     let compare_files = compare(
         COMPARE_EXPORTS,
-        "Compare files",
+        "Compare Files",
         1,
         right,
         Pad {
@@ -2259,8 +2259,8 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
             .join("settings.json");
         let previous = std::fs::read(&path).ok();
         for (id, caption) in [
-            (STARTUP_UPDATES, "Check updates on start"),
-            (DEEP_INFORMATION, "Deep hardware information"),
+            (STARTUP_UPDATES, "Check Updates on Start"),
+            (DEEP_INFORMATION, "Deep Hardware Information"),
         ] {
             let saved = || {
                 let settings = settings::Settings::load();
@@ -2295,8 +2295,8 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
             assert_eq!(saved(), initial);
         }
         for (id, caption) in [
-            (COMPARE_NOW, "Compare now"),
-            (COMPARE_EXPORTS, "Compare files"),
+            (COMPARE_NOW, "Compare Now"),
+            (COMPARE_EXPORTS, "Compare Files"),
         ] {
             assert!(form.is_enabled(id));
             assert_eq!(text_of(form.control(id).unwrap()), caption);
@@ -2519,7 +2519,7 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
                     Node::leaf(
                         3,
                         Ctl::Button(
-                            ButtonSpec::outline("Previous match")
+                            ButtonSpec::outline("Previous Match")
                                 .icon(glyph::CHEVRON_UP)
                                 .icon_only(),
                         ),
@@ -2552,7 +2552,7 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
         form.click(1);
         assert!(form.is_checked(1));
         assert_eq!(form.text(1), "Mask IDs, on");
-        assert_eq!(form.text(3), "Previous match");
+        assert_eq!(form.text(3), "Previous Match");
         let edit = form.control(2).unwrap();
         let well = form.control(4).unwrap();
         form.edit_set_text(4, "Selected match remains visible");
@@ -2756,7 +2756,7 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
         // On by default; the section-only checks run with the scope switched off.
         assert!(form.is_checked(ALL));
         form.click(ALL);
-        assert_eq!(text_of(form.control(ALL).unwrap()), "This section, off");
+        assert_eq!(text_of(form.control(ALL).unwrap()), "This Section, off");
         form.set_text(QUERY, "Serial");
         let local_count = expected.iter().filter(|m| m.0 == 0).count();
         assert_eq!(form.text(COUNT), format!("1 of {local_count}"));
@@ -2766,7 +2766,7 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
         }
         assert_eq!(selected(), expected[0].1);
         form.click(ALL);
-        assert_eq!(text_of(form.control(ALL).unwrap()), "All sections, on");
+        assert_eq!(text_of(form.control(ALL).unwrap()), "All Sections, on");
         for (index, (section, range)) in expected.iter().enumerate() {
             assert!(form.is_active(section_id(*section)));
             assert_eq!(&selected(), range);

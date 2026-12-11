@@ -4,8 +4,8 @@ use crate::report::pad_right_utf16;
 use std::path::Path;
 
 const FIELD_ORDER: [Kind; 4] = [Kind::Changed, Kind::Removed, Kind::Added, Kind::Same];
-const CHIPS: [&str; 4] = ["Changed", "Unchanged", "Safe (not unique)", "Devices"];
-pub(crate) const TEXT_CHANGED: &str = "Text changed";
+const CHIPS: [&str; 4] = ["Changed", "Unchanged", "Safe (Not Unique)", "Devices"];
+pub(crate) const TEXT_CHANGED: &str = "Text Changed";
 pub(crate) const NO_FILTER: &str = "No filter selected.";
 pub(crate) const NO_MATCH: &str = "No rows match the selected filters.";
 

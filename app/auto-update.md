@@ -8,7 +8,7 @@ This URL and the repository-root `HWIDChecker.exe` path and name must stay uncha
 
 ## Rust client
 
-The sidebar **Auto Update** toggle enables only a startup check and an `Update available` footer notice; installation still needs confirmation. Its leading Sync icon has a check badge when on and an X badge when off. The `check_updates_on_start` setting defaults to false and is saved in `%LOCALAPPDATA%\HWIDChecker\settings.json` (the directory is created as needed). If that file is absent on startup, the app copies the legacy `HWIDChecker.settings.json` beside the exe to the new location before deleting the old file. Existing new settings take precedence; migration failures are recorded without crashing. Unknown JSON keys survive saves.
+The sidebar **Check Updates on Start** toggle enables only a startup check and an `Update Available` footer notice; installation still needs confirmation. Its leading Sync icon has a check badge when on and an X badge when off. The `check_updates_on_start` setting defaults to false and is saved in `%LOCALAPPDATA%\HWIDChecker\settings.json` (the directory is created as needed). If that file is absent on startup, the app copies the legacy `HWIDChecker.settings.json` beside the exe to the new location before deleting the old file. Existing new settings take precedence; migration failures are recorded without crashing. Unknown JSON keys survive saves.
 
 The Updates button runs `app/rust/src/update.rs` on a worker. `win/http.rs` downloads through WinHTTP with a 100-second budget and a 256 MiB limit, reports progress, and checks Content-Length when supplied. The checked bytes are retained for installation, avoiding a second download.
 

@@ -28,7 +28,7 @@ pub(super) fn all_sections_bar() -> Node {
     make_bar(true)
 }
 
-const SCOPE_CAPTIONS: [&str; 2] = ["All sections", "This section"];
+const SCOPE_CAPTIONS: [&str; 2] = ["All Sections", "This Section"];
 
 fn scope_cue(all: bool) -> &'static str {
     if all {
@@ -106,13 +106,13 @@ fn make_bar(all_sections: bool) -> Node {
             count,
             button(
                 PREVIOUS,
-                "Previous match",
+                "Previous Match",
                 glyph::CHEVRON_UP,
                 2,
                 theme::FIND_PAIR_GAP,
             ),
-            button(NEXT, "Next match", glyph::CHEVRON_DOWN, 3, theme::FIND_GAP),
-            button(CLOSE, "Close find", glyph::CANCEL, 4, 0),
+            button(NEXT, "Next Match", glyph::CHEVRON_DOWN, 3, theme::FIND_GAP),
+            button(CLOSE, "Close Find", glyph::CANCEL, 4, 0),
         ],
     )
     .id(BAR)

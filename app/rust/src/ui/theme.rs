@@ -280,7 +280,7 @@ pub mod glyph {
     pub const CHEVRON_UP: char = '\u{E70E}';
     /// Next find match.
     pub const CHEVRON_DOWN: char = '\u{E70D}';
-    /// Close find.
+    /// Close Find.
     pub const CANCEL: char = '\u{E711}';
     /// `HardDrive`: DISK DRIVES.
     pub const HARD_DRIVE: char = '\u{EDA2}';

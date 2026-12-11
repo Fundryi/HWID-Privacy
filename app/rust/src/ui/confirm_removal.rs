@@ -131,7 +131,7 @@ fn tree(count: usize) -> Vec<Node> {
                         button(REMOVE, "Remove", false, theme::CONFIRM_SECONDARY_MIN_WIDTH),
                         button(
                             REMOVE_AND_CLOSE,
-                            "Remove and close",
+                            "Remove & Close",
                             false,
                             theme::CONFIRM_WIDE_MIN_WIDTH,
                         ),

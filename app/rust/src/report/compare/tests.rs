@@ -80,7 +80,7 @@ fn owner_id_trim_export_comparison() {
     let dump = std::fs::read_to_string(dump_path).expect("new dump");
     assert!(!dump.contains("AUDIO DEVICES"));
     // --dump uses centered headings. Feed those exact captured bodies through
-    // the same live-section parser used by Compare now, without recollecting.
+    // the same live-section parser used by Compare Now, without recollecting.
     let chunks: Vec<_> = dump.split(&"=".repeat(93)).collect();
     let sections: Vec<_> = crate::hw::PROVIDERS
         .iter()

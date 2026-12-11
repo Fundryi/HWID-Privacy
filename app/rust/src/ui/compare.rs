@@ -63,7 +63,7 @@ pub fn show(form: &Form, button: u16) {
                 if busy {
                     "Comparing..."
                 } else {
-                    "Compare files"
+                    "Compare Files"
                 },
             );
             form.set_enabled(button, !busy);
@@ -337,7 +337,7 @@ fn search_old_copies(form: &Form, live: Arc<Live>, before: PathBuf, cancel: Arc<
             poster.post(OldCopiesResult(result));
         });
     if let Err(error) = spawned {
-        form.set_text(OLD_COPIES, "Old copies");
+        form.set_text(OLD_COPIES, "Old Copies");
         form.set_enabled(OLD_COPIES, true);
         form.relayout();
         window::show_error(
@@ -358,7 +358,7 @@ fn old_copies_result(
         return None;
     };
     let OldCopiesResult(result) = value.downcast_ref::<OldCopiesResult>()?;
-    form.set_text(OLD_COPIES, "Old copies");
+    form.set_text(OLD_COPIES, "Old Copies");
     form.set_enabled(OLD_COPIES, true);
     form.relayout();
     Some(result.clone())
@@ -525,7 +525,7 @@ fn parts(
     .margin(theme::NO_PAD)
     .cell(0, 0);
     let actions = [
-        (OLD_COPIES, "Old copies", theme::glyph::SEARCH),
+        (OLD_COPIES, "Old Copies", theme::glyph::SEARCH),
         (COPY, "Copy", theme::glyph::COPY),
         (SAVE, "Save as .txt", theme::glyph::SAVE),
     ]
@@ -599,9 +599,9 @@ fn parts(
         (
             SAFE,
             if verdicts {
-                format!("Safe (not unique) {}", extras[0])
+                format!("Safe (Not Unique) {}", extras[0])
             } else {
-                "Safe (not unique)".to_owned()
+                "Safe (Not Unique)".to_owned()
             },
             Some((theme::COMPARE_SAFE, true)),
         ),

@@ -26,6 +26,6 @@ Native Windows 10/11 app, no runtime needed, administrator rights on every launc
 
 ![HWIDChecker main window, Mask IDs on: serials, MACs and GUIDs show as X](./screenshots/main-masked.png)
 
-![Compare files: before and after export side by side. Green: identifier changed. Red: unique identifier still the same.](./screenshots/compare.png)
+![Compare Files: before and after export side by side. Green: identifier changed. Red: unique identifier still the same.](./screenshots/compare.png)
 
 </div>

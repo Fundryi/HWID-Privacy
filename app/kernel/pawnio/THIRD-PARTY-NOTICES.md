@@ -1,6 +1,6 @@
 # Third-party notices: PawnIO
 
-`HWIDChecker.exe` embeds two unmodified official PawnIO artifacts. They are used only when the user turns on `Deep hardware information`, RAM is collected and the anti-cheat gate is clear.
+`HWIDChecker.exe` embeds two unmodified official PawnIO artifacts. They are used only when the user turns on `Deep Hardware Information`, RAM is collected and the anti-cheat gate is clear.
 
 ## PawnIO setup (driver installer)
 
