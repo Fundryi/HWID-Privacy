@@ -926,6 +926,30 @@ mod tests {
         assert_eq!(line[1], "same  PHYSICALDRIVE1  Acme NVMe 1TB");
         assert!(!words.contains("(moved"), "{words}");
 
+        let monitors = |order: [usize; 2]| {
+            let names = [("DELL U2723QE", "7K2N4V3"), ("LG 27GP850", "104NTDV8B215")];
+            let body: String = order
+                .iter()
+                .map(|&i| {
+                    format!(
+                        "----------------------------------------\nName: {}\nSerial Number: {}\n",
+                        names[i].0, names[i].1
+                    )
+                })
+                .collect();
+            live(&[("MONITOR INFORMATION", body)])
+        };
+        let (reordered, _, words, extras, engine) = build(&monitors([0, 1]), &monitors([1, 0]));
+        assert!(
+            reordered
+                .iter()
+                .all(|(kind, position)| *kind == Kind::Same && !position.contains("moved")),
+            "{reordered:?}"
+        );
+        assert_eq!(extras, [0, 0, 0]);
+        assert!(!words.contains("moved"), "{words}");
+        assert!(!engine.contains("moved"), "{engine}");
+
         let card = "Model: Acme Card\nSerial: 8C31D7A2\n";
         let (headless, _, _, extras, _) = build(
             &live(&[("CUSTOM SECTION", card.to_owned())]),
