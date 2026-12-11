@@ -237,7 +237,7 @@ fn battery_sources_stay_separate_and_numbered_positions_are_not_identity() {
     assert!(
         diff.entities[..2]
             .iter()
-            .all(|e| e.kind == Kind::Moved && e.fields.iter().all(|f| f.kind == Kind::Same))
+            .all(|e| e.kind == Kind::Same && e.fields.iter().all(|f| f.kind == Kind::Same))
     );
     assert_eq!(diff.entities[2].kind, Kind::Same);
     let diff = difference(
@@ -294,7 +294,7 @@ fn firmware_lists_keep_legacy_headers_and_pair_singletons_twins_and_moves() {
         assert_eq!(diff.entities.len(), 3, "{section}");
         assert!(diff.entities[0].is_header);
         assert!(
-            diff.entities[1..].iter().all(|e| e.kind == Kind::Moved),
+            diff.entities[1..].iter().all(|e| e.kind == Kind::Same),
             "{section}"
         );
         let diff = difference(section, &format!("{base}{one}"), &before);
@@ -396,7 +396,7 @@ fn vanished_virtual_nic_does_not_change_survivors() {
     );
     assert_eq!(
         diff.entities.iter().map(|e| e.kind).collect::<Vec<_>>(),
-        [Kind::Removed, Kind::Moved, Kind::Moved]
+        [Kind::Removed, Kind::Same, Kind::Same]
     );
     assert!(
         diff.entities[1..]
@@ -1374,7 +1374,7 @@ fn monitor_moves_from_first_to_third_without_field_changes() {
     assert!(
         diff.entities[1..]
             .iter()
-            .all(|e| e.kind == Kind::Moved && e.fields.iter().all(|f| f.kind == Kind::Same))
+            .all(|e| e.kind == Kind::Same && e.fields.iter().all(|f| f.kind == Kind::Same))
     );
 }
 
@@ -1432,7 +1432,7 @@ fn serial_changes_with_corroboration_and_moves_can_also_have_changed_fields() {
         &format!("{a}----\n{other}"),
         &format!("{other}----\n{changed}"),
     );
-    assert_eq!(diff.entities[0].kind, Kind::Moved);
+    assert_eq!(diff.entities[0].kind, Kind::Changed);
     assert!(
         diff.entities[0]
             .fields
@@ -1477,7 +1477,7 @@ fn identical_models_use_serials_and_unresolved_ties_do_not_use_position() {
     );
     assert_eq!(diff.entities[0].after_position, Some(1));
     assert_eq!(diff.entities[1].after_position, Some(0));
-    assert!(diff.entities.iter().all(|e| e.kind == Kind::Moved));
+    assert!(diff.entities.iter().all(|e| e.kind == Kind::Same));
     let unknown = monitor("Unavailable");
     let diff = difference(
         "MONITOR INFORMATION",
@@ -1507,7 +1507,7 @@ fn gpu_roots_and_detached_details_follow_the_device() {
     let after = "GPU 0\n└── NVIDIA Model B\n    └── UUID: GPU-2d415b68-812e-49ab-b372-67e9ca312406\nGPU 1\n└── NVIDIA Model A\n    └── UUID: GPU-9e521d74-03ba-4c68-a27f-81d639b504ce\nGPU 0 Board Serial Number: 032482719636\nGPU 1 Board Serial Number: 032482719635";
     let diff = difference("GPU INFO", before, after);
     assert_eq!(diff.entities.len(), 2);
-    assert!(diff.entities.iter().all(|e| e.kind == Kind::Moved
+    assert!(diff.entities.iter().all(|e| e.kind == Kind::Same
         && e.fields.len() == 3
         && e.fields.iter().all(|f| f.kind == Kind::Same)));
     let legacy = parse(
@@ -1734,7 +1734,7 @@ fn ram_table_keeps_cells_and_tracks_serials_across_slots() {
     assert!(
         diff.entities
             .iter()
-            .all(|e| e.kind == Kind::Moved && e.fields.len() == 5)
+            .all(|e| e.kind == Kind::Changed && e.fields.len() == 5)
     );
     assert!(
         diff.entities

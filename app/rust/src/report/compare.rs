@@ -76,6 +76,7 @@ struct Entity {
     family: String,
     name: String,
     heading: String,
+    slot: bool,
     rows: Vec<(String, String)>,
     ids: Vec<String>,
     shared: Vec<Proof>,
@@ -454,6 +455,7 @@ fn split_section(title: &str, body: &str, ids: &[String], list: &SharedList) -> 
             if disk_root || gpu_root {
                 current.name = line.to_owned();
                 current.heading = line.to_owned();
+                current.slot = disk_root;
             }
             continue;
         }
@@ -1163,9 +1165,7 @@ fn entity_change(
     let kind = match (before, after) {
         (None, _) => Kind::Added,
         (_, None) => Kind::Removed,
-        (Some((_, old)), Some((_, new)))
-            if !old.heading.is_empty() && !new.heading.is_empty() && old.heading != new.heading =>
-        {
+        (Some((_, old)), Some((_, new))) if old.slot && new.slot && old.heading != new.heading => {
             Kind::Moved
         }
         _ if fields.iter().any(|f| f.kind != Kind::Same) => Kind::Changed,
