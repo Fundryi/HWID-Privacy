@@ -841,7 +841,14 @@ mod tests {
         };
         let build = |before: &Export, after: &Export| {
             let result = compare(before, after, Path::new("a"), Path::new("b"));
-            let table = Table::new(&result, before, after);
+            let mut table = Table::new(&result, before, after);
+            let open = (table.counts, table.extras, table.sections.clone());
+            for index in 0..4 {
+                table.set_filter(index, !table.filters[index]);
+                table.set_filter(index, !table.filters[index]);
+            }
+            table.rebuild();
+            assert_eq!(open, (table.counts, table.extras, table.sections.clone()));
             let words = text::export(&table, Path::new("a"), Path::new("b"), &|s| s);
             let rows: Vec<_> = table
                 .devices
