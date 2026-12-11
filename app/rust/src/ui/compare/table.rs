@@ -188,15 +188,6 @@ impl Table {
             );
             let heading = text::position(old, new, entity.kind);
             row.position = heading.clone();
-            if entity.kind == Kind::Moved && old != new {
-                let number = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
-                let (from, to) = (trailing_position(old), trailing_position(new));
-                row.position = if number(from) && number(to) && from != to {
-                    format!("moved {from} → {to}")
-                } else {
-                    format!("moved {old} → {new}")
-                };
-            }
             row.kind = entity.kind;
             row.flat = entity.is_header || (left.is_none() && right.is_none());
             row.line = format!("{}  {}  {}", text::kind_text(row.kind), heading, row.label);
@@ -569,17 +560,6 @@ pub(crate) fn legend(counts: [usize; 2]) -> [String; 3] {
     ]
 }
 
-fn trailing_position(heading: &str) -> &str {
-    let heading = heading.trim_end();
-    let start = heading
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| c.is_ascii_digit())
-        .last()
-        .map(|(i, _)| i);
-    start.map_or(heading, |i| &heading[i..])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -846,6 +826,142 @@ mod tests {
         let removed = pair(&side(GUID, "9/14/2024", false), &from_sections(&[], false));
         assert_eq!(removed.devices[0].group.row.kind, Kind::Removed);
         assert_eq!(removed.extras[1..4], [0; 3]);
+    }
+
+    #[test]
+    fn device_headings_note_a_real_slot_change_only() {
+        let disks = |drives: &[(u8, &str)]| {
+            let mut body = "Device ID\n----------------------------------------\n".to_owned();
+            for (slot, serial) in drives {
+                body.push_str(&format!(
+                    "└── PHYSICALDRIVE{slot}\n    ├── Model: Acme NVMe 1TB\n    └── Serial: {serial}\n"
+                ));
+            }
+            live(&[("DISK DRIVES", body)])
+        };
+        let build = |before: &Export, after: &Export| {
+            let result = compare(before, after, Path::new("a"), Path::new("b"));
+            let table = Table::new(&result, before, after);
+            let words = text::export(&table, Path::new("a"), Path::new("b"), &|s| s);
+            let rows: Vec<_> = table
+                .devices
+                .iter()
+                .map(|d| (d.group.row.kind, d.group.row.position.clone()))
+                .collect();
+            let lines: Vec<_> = table
+                .devices
+                .iter()
+                .map(|d| d.group.row.line.clone())
+                .collect();
+            for d in &table.devices {
+                assert_eq!(d.heading, d.group.row.position);
+            }
+            (rows, lines, words, table.extras[1..4].to_vec(), result.text)
+        };
+        let rows =
+            |before: &[(u8, &str)], after: &[(u8, &str)]| build(&disks(before), &disks(after));
+        let moved = |text: &str| (Kind::Moved, text.to_owned());
+        let same = |text: &str| (Kind::Same, text.to_owned());
+
+        let (swapped, line, words, extras, engine) = rows(
+            &[(0, "S6P8NX0W418725"), (2, "S6P8NX0W902231")],
+            &[(0, "S6P8NX0W902231"), (2, "S6P8NX0W418725")],
+        );
+        assert_eq!(
+            swapped,
+            [
+                moved("PHYSICALDRIVE2 (moved 0 → 2)"),
+                moved("PHYSICALDRIVE0 (moved 2 → 0)")
+            ]
+        );
+        assert_eq!(extras, [0, 0, 2]);
+        assert_eq!(
+            line[0],
+            "moved  PHYSICALDRIVE2 (moved 0 → 2)  Acme NVMe 1TB"
+        );
+        assert!(
+            words.contains("  moved     PHYSICALDRIVE0 (moved 2 → 0)  Acme NVMe 1TB\r\n"),
+            "{words}"
+        );
+        assert!(
+            engine.contains("  moved   PHYSICALDRIVE0  ->  PHYSICALDRIVE2\r\n"),
+            "{engine}"
+        );
+
+        let (in_order, _, _, extras, engine) = rows(
+            &[(0, "S6P8NX0W418725"), (2, "S6P8NX0W902231")],
+            &[(2, "S6P8NX0W418725"), (0, "S6P8NX0W902231")],
+        );
+        assert_eq!(
+            in_order,
+            [
+                moved("PHYSICALDRIVE2 (moved 0 → 2)"),
+                moved("PHYSICALDRIVE0 (moved 2 → 0)")
+            ]
+        );
+        assert_eq!(extras, [0, 0, 2]);
+        assert!(!engine.contains("Entity"), "{engine}");
+
+        let (single, _, _, extras, _) = rows(&[(2, "S6P8NX0W418725")], &[(0, "S6P8NX0W418725")]);
+        assert_eq!(single, [moved("PHYSICALDRIVE0 (moved 2 → 0)")]);
+        assert_eq!(extras, [0, 0, 1]);
+
+        let (replaced, _, _, extras, _) = rows(
+            &[(0, "S6P8NX0W418725"), (1, "S6P8NX0W902231")],
+            &[(0, "S6P8NX0W557310"), (2, "S6P8NX0W902231")],
+        );
+        assert!(
+            replaced.contains(&moved("PHYSICALDRIVE2 (moved 1 → 2)")),
+            "{replaced:?}"
+        );
+        assert_eq!(replaced[0], (Kind::Changed, "PHYSICALDRIVE0".to_owned()));
+        assert_eq!(extras, [0, 0, 1]);
+
+        let (shifted, line, words, extras, _) = rows(
+            &[(0, "S6P8NX0W418725"), (1, "S6P8NX0W902231")],
+            &[(1, "S6P8NX0W902231")],
+        );
+        assert_eq!(shifted[1], same("PHYSICALDRIVE1"));
+        assert_eq!(extras, [0, 1, 0]);
+        assert_eq!(line[1], "same  PHYSICALDRIVE1  Acme NVMe 1TB");
+        assert!(!words.contains("(moved"), "{words}");
+
+        let card = "Model: Acme Card\nSerial: 8C31D7A2\n";
+        let (headless, _, _, extras, _) = build(
+            &live(&[("CUSTOM SECTION", card.to_owned())]),
+            &live(&[(
+                "CUSTOM SECTION",
+                format!(
+                    "Model: Other Card\nSerial: 11223344\n----------------------------------------\n{card}"
+                ),
+            )]),
+        );
+        assert!(
+            headless.iter().all(|(kind, _)| *kind != Kind::Moved),
+            "{headless:?}"
+        );
+        assert_eq!(extras[2], 0);
+
+        assert_eq!(
+            text::position("Disk 10", "Disk 12", Kind::Moved),
+            "Disk 12 (moved 10 → 12)"
+        );
+        assert_eq!(
+            text::position(
+                "Firmware Component #3 (SMBIOS)",
+                "Firmware Component #1 (SMBIOS)",
+                Kind::Moved
+            ),
+            "Firmware Component #1 (SMBIOS) (moved 3 → 1)"
+        );
+        assert_eq!(
+            text::position("Port A", "Port B", Kind::Moved),
+            "Port B (moved Port A → Port B)"
+        );
+        assert_eq!(
+            text::position("PHYSICALDRIVE0", "PHYSICALDRIVE0", Kind::Moved),
+            "PHYSICALDRIVE0"
+        );
     }
 
     #[test]
