@@ -41,7 +41,6 @@ impl Adapter {
     }
 
     fn is_real(&self) -> bool {
-        // C# parity: NetworkInfo.cs:40-80,94. Empty MACs are accepted; null is not.
         if self.mac.is_none() || self.physical == Some(false) {
             return false;
         }
@@ -90,7 +89,6 @@ impl Adapter {
 /// Collects this hardware section through the shared output builder.
 pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     out.source("WMI");
-    // C# parity: NetworkInfo.cs:86,92-100. Keep WMI enumeration order and DeviceID semantics.
     let adapters: Vec<_> = wmi::query(wmi::Namespace::Cimv2, "SELECT * FROM Win32_NetworkAdapter")?
         .iter()
         .map(Adapter::from_row)
@@ -161,7 +159,6 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             Some(guid) => out.id("Interface GUID", guid),
             None => out.info("Interface GUID", "Not present"),
         };
-        // C# parity: NetworkInfo.cs:139-143. No trailing item separator.
         if index + 1 < adapters.len() {
             out.separator();
         }
@@ -249,7 +246,6 @@ fn append_adapter(
     registry_overridden: bool,
     out: &mut Out,
 ) {
-    // C# parity: NetworkInfo.cs:103-118,134-136. Keep the same fields and their order.
     out.info("Name", &adapter.name)
         .info("Product Name", &adapter.product_name)
         .info("Device ID", &adapter.device_id)
@@ -279,7 +275,6 @@ fn append_adapter(
 }
 
 fn simplify_adapter_type(kind: &str) -> String {
-    // C# parity: NetworkInfo.cs:20-37. Do not trim the original WMI value.
     if kind.is_empty() {
         return "Unknown".into();
     }
@@ -301,7 +296,6 @@ fn simplify_adapter_type(kind: &str) -> String {
 fn optional_registry_string(path: &str, name: &str) -> win::Result<Option<String>> {
     match registry::read_string(path, name) {
         Ok(value) => Ok(Some(value)),
-        // C# parity: NetworkInfo.cs:170-175,185. An absent key/value is no configuration.
         Err(error) if matches!(error.code, 2 | 3) => Ok(None),
         Err(error) => Err(error),
     }
@@ -317,14 +311,14 @@ fn registry_mac_override(pnp_device_id: &str) -> win::Result<bool> {
         Err(error) => return Err(error),
     };
     for name in subkeys {
-        // C# parity: NetworkInfo.cs:165-168. Ignore nonnumeric class subkeys.
+        // Only numeric network class subkeys are adapter configurations.
         if name.trim().parse::<i32>().is_err() {
             continue;
         }
         let path = format!(r"{NET_CLASS}\{name}");
         let instance = optional_registry_string(&path, "DeviceInstanceID")?;
         let matching = optional_registry_string(&path, "MatchingDeviceId")?;
-        // C# parity: NetworkInfo.cs:177-193. Retain prefix matches and stale-entry traversal.
+        // Keep prefix matches and continue past stale matching subkeys without NetworkAddress.
         let matches = instance
             .as_deref()
             .is_some_and(|id| !id.is_empty() && report::eq_ignore_case(id, pnp_device_id))
@@ -336,8 +330,7 @@ fn registry_mac_override(pnp_device_id: &str) -> win::Result<bool> {
             });
         if matches {
             let value = optional_registry_string(&path, "NetworkAddress")?;
-            // C# parity: NetworkInfo.cs:185-188,216-223. Only the formatted value's presence
-            // matters here; separator-only values are empty, but nonhex configurations count.
+            // Any non-separator NetworkAddress value counts as an override, even if non-hex.
             if value.is_some_and(|value| value.chars().any(|ch| !matches!(ch, '-' | ':' | '.'))) {
                 return Ok(true);
             }

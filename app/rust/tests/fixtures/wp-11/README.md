@@ -3,9 +3,9 @@
 All identifiers are fabricated. The USB vendor/product-shaped strings contain no captured device serial or instance ID.
 
 - `csharp-whitelist.json`: exact output of the unchanged legacy `DeviceDetailConverter` for the fabricated Rust fixture, apart from JSON line endings/trailing newline. Includes HTML-sensitive escapes, an umlaut, a surrogate pair, joined hardware IDs, and an empty ID.
-- `rust-whitelist.json`: the `serde_json` pretty output asserted by the Rust test, apart from the final fixture newline. The written file uses CRLF like C# `WriteIndented` on Windows; the test normalizes the fixture's own line endings, which follow git autocrlf. The field order is Name, Description, HardwareId, Class.
+- `rust-whitelist.json`: the `serde_json` pretty output asserted by the Rust test, apart from the final fixture newline. The written file uses CRLF; the test normalizes the fixture's own line endings, which follow Git's autocrlf setting. The field order is Name, Description, HardwareId, Class.
 
-The C# fixture records the historical [converter format](https://github.com/Fundryi/HWID-Privacy/blob/3768ddc9c21c9e64f8ada067d8466c7e9f7460e3/app/src/Services/DeviceWhitelistService.cs). Rust tests retain compatibility with whitelists saved by installed legacy clients; regenerating a C# oracle requires a separate historical checkout.
+The legacy fixture records the on-disk whitelist format. Rust tests retain compatibility with whitelists saved by installed legacy clients; regenerating the oracle requires a separate historical checkout.
 
 Run from `app/rust`:
 

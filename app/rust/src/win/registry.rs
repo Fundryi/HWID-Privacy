@@ -115,8 +115,7 @@ fn read_value(path: &str, name: &str, flags: REG_ROUTINE_FLAGS) -> Result<Vec<u8
 
 /// Reads a REG_SZ or REG_EXPAND_SZ value from HKLM's 64-bit view.
 pub fn read_string(path: &str, name: &str) -> Result<String> {
-    // C# parity: Hardware/NetworkInfo.cs:174
-    // Default GetValue expands REG_EXPAND_SZ, while REG_SZ stays literal.
+    // Expand REG_EXPAND_SZ; leave REG_SZ literal.
     let bytes = read_value(path, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ)?;
     if bytes.len() % 2 != 0 {
         return Err(Error::msg(
@@ -161,7 +160,6 @@ pub fn subkeys(path: &str) -> Result<Vec<String>> {
     let mut index = 0_u32;
     loop {
         let mut length = buffer.len() as u32;
-        // C# parity: Hardware/MonitorInfo.cs:117
         // SAFETY: The key is live, buffer is writable for length units; other outputs are omitted.
         let status = unsafe {
             RegEnumKeyExW(

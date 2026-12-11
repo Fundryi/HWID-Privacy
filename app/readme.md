@@ -41,7 +41,7 @@ Preview manually with `pwsh -NoProfile -File app/rust/scripts/clean-build-cache.
 
 ### Roll back
 
-The [csharp-last GitHub release](https://github.com/Fundryi/HWID-Privacy/releases/tag/csharp-last) holds the last C# exe as the historical fallback. To roll back Rust source, revert and commit the code, then run `.\app\rust\scripts\release.ps1` with a version higher than the current release. Installed copies compare hashes at the fixed root-executable URL documented in [auto-update.md](auto-update.md); keep that path and filename unchanged.
+The [archived fallback release](https://github.com/Fundryi/HWID-Privacy/releases/tag/csharp-last) holds the last legacy executable. To roll back the current source, revert and commit the code, then run `.\app\rust\scripts\release.ps1` with a version higher than the current release. Installed copies compare hashes at the fixed root-executable URL documented in [auto-update.md](auto-update.md); keep that path and filename unchanged.
 
 ## Requirements
 

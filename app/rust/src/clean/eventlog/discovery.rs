@@ -10,7 +10,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-// C# parity: EventLogCleaningService.cs:192-300 (order and spellings are deliberate).
+// Keep these spellings and this order for the standard channels in the overview.
 pub(super) const STANDARD: &str = "Windows PowerShell
 System
 Security
@@ -96,7 +96,6 @@ Microsoft-Windows-USB-USBPORT/Operational
 Microsoft-Windows-Winlogon/Operational
 Microsoft-Windows-UAC/Operational";
 
-// C# parity: EventLogCleaningService.cs:24-52 (these are skipped even when collected).
 pub(super) const UNCLEARABLE: &str = "Microsoft-Windows-Kernel-PnP/Device Management
 Microsoft-Windows-Kernel-Cache/Operational
 Microsoft-Windows-StorageVolume/Operational
@@ -202,7 +201,6 @@ pub(super) fn discover(known: Vec<String>, cancel: &Cancel, emit: &Status) -> Re
         PROCESS_TIMEOUT,
         cancel,
         move |name, _| {
-            // C# parity: EventLogCleaningService.cs:628-634 (unknown state remains a candidate).
             let enabled = match evt::is_channel_enabled(name) {
                 Ok(value) => Some(value),
                 Err(error) => {
@@ -225,7 +223,6 @@ pub(super) fn discover(known: Vec<String>, cancel: &Cancel, emit: &Status) -> Re
             Err(error) => emit(&format!("Error in {name}: {error}")),
         }
     }
-    // C# parity: EventLogCleaningService.cs:652 (ordinal casing, without Unicode expansion).
     evt::sort_channel_names(&mut additional)?;
     Ok(additional)
 }

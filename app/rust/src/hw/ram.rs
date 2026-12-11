@@ -220,7 +220,6 @@ fn capacity_bytes(record: &Structure) -> Option<u64> {
 }
 
 fn wmi_modules() -> Result<Vec<RamModule>, win::Error> {
-    // C# parity: Hardware/RamInfo.cs:66-79. Preserve WMI order and untrimmed values.
     let rows = wmi::query(
         wmi::Namespace::Cimv2,
         "SELECT DeviceLocator, Manufacturer, PartNumber, Capacity, SerialNumber FROM Win32_PhysicalMemory",
@@ -228,7 +227,6 @@ fn wmi_modules() -> Result<Vec<RamModule>, win::Error> {
     let mut modules = Vec::with_capacity(rows.len());
     for row in rows {
         let capacity = if row.str("Capacity").is_none() {
-            // C# parity: Hardware/RamInfo.cs:70. A null Capacity converts to zero.
             0
         } else {
             row.u64("Capacity").ok_or_else(|| {
@@ -246,13 +244,10 @@ fn wmi_modules() -> Result<Vec<RamModule>, win::Error> {
             row.str("SerialNumber").unwrap_or_default(),
         ));
     }
-    // C# parity: Hardware/RamInfo.cs:68-79. Convert every row before printing the table.
     Ok(modules)
 }
 
 fn format_capacity(bytes: u64) -> String {
-    // C# parity: Hardware/RamInfo.cs:71,78. N0 uses invariant grouping and
-    // ties-to-even rounding of the double, including the legacy "GB" label.
     let digits = ((bytes as f64 / 1_073_741_824.0).round_ties_even() as u64).to_string();
     let mut grouped = String::with_capacity(digits.len() + digits.len() / 3 + 3);
     for (index, digit) in digits.chars().enumerate() {
@@ -266,12 +261,10 @@ fn format_capacity(bytes: u64) -> String {
 }
 
 fn write_table(modules: &[RamModule], out: &mut Out) {
-    // C# parity: Hardware/RamInfo.cs:29. The empty result has no table header.
     if modules.is_empty() {
         out.text("No RAM modules detected.").trim_end();
         return;
     }
-    // C# parity: Hardware/RamInfo.cs:32-46. Widths use data, not the headers.
     let mut widths = [15, 12, 10, 8, 12];
     for module in modules {
         for (width, value) in widths.iter_mut().zip(&module.fields) {
@@ -287,7 +280,6 @@ fn write_table(modules: &[RamModule], out: &mut Out) {
     ];
     out.text(&table_line(header, widths))
         .text(&"-".repeat(widths.iter().sum::<usize>() + 4));
-    // C# parity: Hardware/RamInfo.cs:49-57. Keep padding on the last column.
     for module in modules {
         out.text(&table_line(
             module.fields.each_ref().map(String::as_str),

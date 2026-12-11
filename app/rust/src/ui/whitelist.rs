@@ -1,4 +1,4 @@
-//! Owned by WP-14: whitelist editing window (`WhitelistDevicesForm.cs`, dark theme per AD-31).
+//! Whitelist editing window (dark theme per AD-31).
 
 use super::controls::{ButtonSpec, Ctl, LabelSpec, ListSpec};
 use super::layout::{Anchor, FlowDir, Node, Track};
@@ -17,8 +17,6 @@ const SAVE: u16 = 3;
 const RESET: u16 = 4;
 
 pub fn show(owner: HWND, devices: &[GhostDevice]) -> bool {
-    // C# parity: WhitelistDevicesForm.cs:129. C# reads a bad file as empty without a word;
-    // here the error is shown once and every item starts unchecked.
     let whitelisted = match store::load_whitelist() {
         Ok(list) => list,
         Err(error) => {
@@ -26,7 +24,6 @@ pub fn show(owner: HWND, devices: &[GhostDevice]) -> bool {
             Vec::new()
         }
     };
-    // C# parity: WhitelistDevicesForm.cs:131-141. Scan order, `{Description} ({Class})`.
     let items: Vec<(String, bool)> = devices
         .iter()
         .map(|d| {
@@ -127,14 +124,12 @@ fn report_failure(owner: HWND, what: &str, error: &str) {
             Icon::Information,
         );
     } else {
-        // C# lets this exception escape to the WinForms crash dialog (no designed text).
         msgbox::show(owner, error, "Error", Buttons::Ok, Icon::Error);
     }
 }
 
 fn tree() -> Vec<Node> {
     let action = |id: u16, text: &str| {
-        // C# parity: WhitelistDevicesForm.cs:109-124. ApplyStyle overrides the 12,4 padding.
         // DESIGN.md 6: Save is the main action, Reset deletes the whitelist file.
         let spec = match id {
             SAVE => ButtonSpec::primary(text),

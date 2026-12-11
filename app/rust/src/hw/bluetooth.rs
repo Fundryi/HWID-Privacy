@@ -54,7 +54,6 @@ fn legacy(out: &mut Out, mut unresolved: Vec<win::Error>) -> Result<(), win::Err
             }
         }
     };
-    // C# parity: Hardware/BluetoothInfo.cs:24-47. Keep this exact USB-name query.
     match if candidates.usb_name {
         wmi::query(
             Namespace::Cimv2,
@@ -93,14 +92,12 @@ fn legacy(out: &mut Out, mut unresolved: Vec<win::Error>) -> Result<(), win::Err
             unresolved.push(error);
         }
     }
-    // C# parity: Hardware/BluetoothInfo.cs:49-60. Registry alone comes second.
     if adapters.is_empty()
         && let Some(mac) = registry_mac(out, &mut unresolved)
     {
         out.source("registry");
         adapters.push(("Bluetooth Adapter".into(), mac));
     }
-    // C# parity: Hardware/BluetoothInfo.cs:63-77. Do not read a MAC for BTHUSB rows.
     if adapters.is_empty() {
         match if candidates.bthusb {
             wmi::query(
@@ -153,7 +150,6 @@ fn registry_mac(out: &mut Out, unresolved: &mut Vec<win::Error>) -> Option<Strin
 }
 
 fn append_adapters(out: &mut Out, adapters: &[(String, String)]) {
-    // C# parity: Hardware/BluetoothInfo.cs:80-94. No trailing item separator.
     if adapters.is_empty() {
         out.text("No Bluetooth adapters detected.");
     }

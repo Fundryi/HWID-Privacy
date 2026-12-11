@@ -46,7 +46,6 @@ fn collect_status(out: &mut Out) -> win::Result<Option<String>> {
         return Ok(None);
     }
     if info.present == Some(false) {
-        // C# parity: Hardware/TpmInfo.cs:224-228. A missing True match means OFF.
         out.text("TPM OFF");
         return Ok(None);
     }
@@ -64,8 +63,6 @@ fn collect_status(out: &mut Out) -> win::Result<Option<String>> {
                     error.code
                 ));
             } else {
-                // C# parity: Hardware/TpmInfo.cs:154. No Boolean from the method or
-                // the initial value means DISABLED; the failure stays in diagnostics.
                 out.info("TPM", "DISABLED");
             }
             false
@@ -229,8 +226,6 @@ fn decode_characteristics(value: u64) -> String {
 }
 
 fn wmi_info() -> win::Result<Info> {
-    // C# parity: Hardware/TpmInfo.cs:84-94. First object only; existence means
-    // present. IsActivated is queried but never changes the visible status.
     // The WMI wrapper retains __PATH/__RELPATH for method calls after projection.
     let row = wmi::query(
         wmi::Namespace::MicrosoftTpm,
@@ -249,8 +244,6 @@ fn wmi_info() -> win::Result<Info> {
         failures.push(error);
     }
     let text = row.str("ManufacturerIdTxt").unwrap_or_default();
-    // C# parity: Hardware/TpmInfo.cs:96-101,157-169. Test whitespace, but retain
-    // the original manufacturer text; numeric fallback is eight uppercase digits.
     let manufacturer = if !trim_net(&text).is_empty() {
         text
     } else {
@@ -279,7 +272,6 @@ fn invoke_bool(
     let result = path
         .ok_or_else(|| Error::msg(method, "WMI object path is missing"))
         .and_then(|path| wmi::call_method(wmi::Namespace::MicrosoftTpm, path, method))
-        // C# parity: Hardware/TpmInfo.cs:120-150 (alternate Boolean before initial state).
         .map(|output| {
             bool_value(&output, method).or_else(|| output.first_bool_except("ReturnValue"))
         });
@@ -316,8 +308,7 @@ fn resolve_bool(
             error
         }
     };
-    // C# parity: Hardware/TpmInfo.cs:145-150. Unsupported methods may still have
-    // the initial-state property. A successful fallback is diagnostic-only.
+    // An unsupported TPM method can still have an initial-state property; a successful fallback is diagnostic-only.
     if let Some(value) = initial {
         failures.push(error);
         Ok(value)
@@ -349,8 +340,6 @@ fn powershell_info() -> win::Result<Info> {
     Ok(Info {
         present: (!empty).then(|| true_property(&output.text, "TpmPresent")),
         enabled: Ok(true_property(&output.text, "TpmEnabled")),
-        // C# parity: Hardware/TpmInfo.cs:215-237. The PowerShell fallback omits
-        // manufacturer/version/spec even when Get-Tpm contains these properties.
         manufacturer: String::new(),
         version: String::new(),
         spec: String::new(),
@@ -360,8 +349,7 @@ fn powershell_info() -> win::Result<Info> {
 }
 
 fn true_property(text: &str, name: &str) -> bool {
-    // C# parity: Hardware/TpmInfo.cs:224,231. Case-sensitive, column zero,
-    // multiline ^Name\s*:\s*True\b; even whitespace across lines is accepted.
+    // Match case-sensitively from column zero using multiline ^Name\s*:\s*True\b; whitespace may cross line boundaries.
     std::iter::once(0)
         .chain(text.match_indices('\n').map(|(offset, _)| offset + 1))
         .any(|offset| {
@@ -406,7 +394,6 @@ fn append_ek(out: &mut Out, status_source: &str) -> Option<String> {
                 let error = Error::msg("Get-TpmEndorsementKeyInfo", "no usable EK fields returned");
                 out.fallback_failed("PowerShell EK", &error);
                 if trim_net(&output.text).is_empty() {
-                    // C# parity: Hardware/TpmInfo.cs:175-178. Keep the empty-output text.
                     out.text("Unable to retrieve detailed TPM information");
                 } else {
                     out.text(&format!(
@@ -524,8 +511,7 @@ fn parse_ek(output: &str) -> Vec<(String, String)> {
                 .map(|s| (s, line.to_owned()))
         };
         if let Some((key, value)) = entry {
-            // C# parity: Hardware/TpmInfo.cs:242-268. Keys ignore case; only the
-            // next nonempty line is stored. Repeated certificate fields overwrite.
+            // Match certificate keys case-insensitively; only store the next nonempty line, with later fields overwriting earlier ones.
             if let Some((_, old)) = fields.iter_mut().find(|(old, _)| eq_ignore_case(old, &key)) {
                 *old = value;
             } else {
@@ -550,8 +536,6 @@ fn render_ek(out: &mut Out, fields: &[(String, String)]) -> bool {
         }
     }
     if let Some((_, issuer)) = field("Issuer") {
-        // C# parity: Hardware/TpmInfo.cs:197-210. Literal CN=/O= substring and
-        // comma splitting (not an X.500 parser), with CN before O.
         let parts: Vec<_> = ["CN=", "O="]
             .into_iter()
             .filter_map(|prefix| {

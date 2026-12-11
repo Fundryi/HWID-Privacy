@@ -112,7 +112,6 @@ pub fn show_info(owner: HWND, text: &str, title: &str) {
 /// Something that happened to a form; delivered to its handler.
 #[derive(Debug)]
 pub enum Event {
-    /// All controls exist and the layout ran; the window is not visible yet (C# `Load`).
     Created,
     /// A button was clicked (mouse, Space, Enter, or a double click counted as a click).
     Click(u16),
@@ -1267,7 +1266,6 @@ fn panel_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option
         }
         WM_MOUSEWHEEL => {
             let state = form_state(root_of(hwnd))?;
-            // C# parity: ScrollableControl.OnMouseWheel scrolls by the raw wheel delta in pixels.
             let delta = i32::from((wparam.0 >> 16) as u16 as i16);
             state.scroll(hwnd, ScrollRequest::Wheel(delta));
             Some(LRESULT(0))
@@ -2193,7 +2191,6 @@ impl Form {
     }
 }
 
-/// Creates a modal form, runs it until it closes, and re-enables `owner` (C# `ShowDialog`).
 pub fn run_modal(
     owner: HWND,
     spec: FormSpec,
@@ -2275,7 +2272,6 @@ fn is_held_activation(msg: &MSG) -> bool {
         || (vk == VK_SPACE.0 && controls::is_button(focus))
 }
 
-/// Enter, Esc, and Tab handling for kit forms (WinForms `ProcessDialogKey`).
 pub(super) fn pre_translate(msg: &MSG) -> bool {
     if msg.hwnd.is_invalid() {
         return false;
@@ -2287,8 +2283,8 @@ pub(super) fn pre_translate(msg: &MSG) -> bool {
     if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
         let vk = msg.wParam.0 as u16;
         if vk == VK_RETURN.0 || vk == VK_ESCAPE.0 {
-            // WinForms Form.ProcessDialogKey excludes Ctrl/Alt combinations. Bypass native
-            // dialog translation too, so a modified Enter cannot activate a confirmation.
+            // Bypass native dialog translation for Ctrl/Alt combinations so a modified Enter cannot
+            // activate a confirmation.
             // SAFETY: Reads this UI thread's synchronous modifier state.
             let modified = unsafe {
                 GetKeyState(i32::from(VK_CONTROL.0)) < 0 || GetKeyState(i32::from(VK_MENU.0)) < 0
@@ -2359,7 +2355,6 @@ pub(super) fn pre_translate(msg: &MSG) -> bool {
             // SAFETY: Reads this thread's focus window.
             let focus = unsafe { GetFocus() };
             if controls::is_button(focus) && root_of(focus) == root {
-                // C# parity: a focused button is the default button; Enter clicks it.
                 if let Some((id, _)) = state.hwnds.borrow().iter().find(|(_, h)| **h == focus) {
                     let id = *id;
                     form.click(id);
@@ -2370,7 +2365,6 @@ pub(super) fn pre_translate(msg: &MSG) -> bool {
             return true;
         }
         if vk == VK_ESCAPE.0 {
-            // C# parity: Esc does nothing on a form without CancelButton.
             if let Some(cancel) = state.spec.cancel {
                 form.click(cancel);
             }

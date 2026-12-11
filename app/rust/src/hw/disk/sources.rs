@@ -65,7 +65,6 @@ pub(super) fn logical_drives(
                     }
                     Err(error) => {
                         out.fallback_failed(&format!("WMI volume {letter}:"), &error);
-                        // AD-46: C# loses the section when this association query fails.
                         failures.push(format!("Drive {letter}: Unavailable ({error})"));
                     }
                 }
@@ -81,7 +80,6 @@ pub(super) fn logical_drives(
 
 /// Resolves one drive letter through the legacy WMI association path.
 pub(super) fn logical_drive_wmi(letter: char) -> win::Result<Vec<LogicalDrive>> {
-    // C# parity: Hardware/DiskDriveInfo.cs:330-357 (per-volume association path).
     let logical = wmi::query(
         Namespace::Cimv2,
         &format!("SELECT * FROM Win32_LogicalDisk WHERE DeviceID='{letter}:'"),
@@ -117,8 +115,7 @@ pub(super) fn logical_drive_wmi(letter: char) -> win::Result<Vec<LogicalDrive>> 
             });
         }
     }
-    // C# parity: Hardware/DiskDriveInfo.cs:344-354. No association (empty card
-    // reader, subst or RAM-disk letter) is the normal no-mapping path, not an error.
+    // Empty card readers, subst letters, and RAM disks can legitimately have no volume association.
     Ok(volumes)
 }
 
@@ -243,7 +240,6 @@ pub(super) fn physical_disk_ids_wmi() -> win::Result<PhysicalDiskIds> {
             row.u32("BusType"),
         );
     }
-    // C# parity: Hardware/DiskDriveInfo.cs:209-236. Empty success does not fallback.
     Ok(ids)
 }
 
@@ -254,7 +250,6 @@ pub(super) fn unique_ids_wmi() -> win::Result<HashMap<u32, String>> {
 }
 
 fn insert_unique_id(ids: &mut HashMap<u32, String>, index: &str, id: &str) {
-    // C# parity: Hardware/DiskDriveInfo.cs:222-226 (do not trim the UniqueId).
     if let Ok(index) = trim_net(index).parse::<i32>()
         && index >= 0
         && !id.is_empty()

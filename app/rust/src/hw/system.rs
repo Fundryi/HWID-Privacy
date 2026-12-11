@@ -14,7 +14,7 @@ const WINDOWS_UPDATE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Windows
 const TCPIP6: &str = r"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters";
 const DUID_EPOCH: i64 = 946_684_800;
 const MACHINE_GUID: &str = r"SOFTWARE\Microsoft\Cryptography";
-// C# parity: Hardware/SystemInfo.cs:64-70. Keep profile 0001, not the current profile.
+// Read the fixed Hardware Profiles 0001 key regardless of the currently selected profile.
 const HARDWARE_PROFILE: &str =
     r"SYSTEM\CurrentControlSet\Control\IDConfigDB\Hardware Profiles\0001";
 const ACPI: u32 = u32::from_be_bytes(*b"ACPI");
@@ -60,7 +60,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         Err(error) => unavailable(out, "Product ID", &error),
     }
 
-    // C# parity: Hardware/SystemInfo.cs:49-70. Empty GUIDs are omitted; never trim them.
     for (path, name, label, source) in [
         (
             MACHINE_GUID,
@@ -90,11 +89,11 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     }
 
     let dword = || {
-        // C# parity: Hardware/SystemInfo.cs:73-77. Registry DWORDs stringify as signed Int32.
+        // Render registry DWORDs as signed 32-bit integers to keep the report representation stable.
         registry::read_dword(CURRENT_VERSION, "InstallDate").map(|value| i64::from(value as i32))
     };
     let qword = || {
-        // C# parity: Hardware/SystemInfo.cs:73-77. Registry QWORDs stringify as signed Int64.
+        // Render registry QWORDs as signed 64-bit integers to keep the report representation stable.
         registry::read_qword(CURRENT_VERSION, "InstallDate").map(|value| value as i64)
     };
     let string = || {
@@ -186,7 +185,7 @@ fn branch(index: usize, count: usize) -> &'static str {
 
 fn product_keys(out: &mut Out) -> win::Result<(Vec<Option<String>>, &'static str)> {
     // PLAN WP-03: the slow licensing WMI query runs only when MSDM gives no key
-    // (absent, unreadable, or malformed), so C# still gets its WMI value (AD-03).
+    // (absent, unreadable, or malformed).
     let native = || {
         firmware::raw_table(ACPI, MSDM)
             .and_then(|raw| parse_msdm(&raw))
@@ -201,7 +200,6 @@ fn product_keys(out: &mut Out) -> win::Result<(Vec<Option<String>>, &'static str
 }
 
 fn wmi_product_keys() -> win::Result<Vec<Option<String>>> {
-    // C# parity: Hardware/SystemInfo.cs:25-37. Preserve WMI row order and empty keys.
     let rows = wmi::query(
         wmi::Namespace::Cimv2,
         "SELECT OA3xOriginalProductKey FROM SoftwareLicensingService",
@@ -695,7 +693,6 @@ mod tests {
         print!("{}", section.body);
         println!("ElapsedMs: {}", section.elapsed_ms);
 
-        // Reference only the two changed sources against the exact C# WQL, with a deadline.
         fn reference(_ctx: &Ctx, out: &mut Out) -> win::Result<()> {
             for key in wmi_product_keys()? {
                 write_product_key(out, key.as_deref());

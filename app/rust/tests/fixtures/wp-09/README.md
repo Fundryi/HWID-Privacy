@@ -5,12 +5,12 @@ prefixes; GUIDs and device-instance suffixes identify no captured device. IPs us
 documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `2001:db8::/32`) and
 synthetic link-local suffixes.
 
-- `network-format.json`: C# field/filter examples and all AD-20 label cases;
+- `network-format.json`: interface field and filter examples and all AD-20 label cases;
   includes a mismatched interface GUID and an overlong native MAC length.
-- `arp-native-format.json`: C# neighbor formatting, all real neighbor states
+- `arp-native-format.json`: native neighbor output formatting, all real neighbor states
   0 through 6, incomplete/zero/broadcast/multicast filtering, both IP families,
   string ordering, unknown names, virtual tags, and an IPv6-index name.
-- `arp-exe-format.json`: C# English fallback grammar, case preservation,
+- `arp-exe-format.json`: English fallback grammar, case preservation,
   space-only splitting, filtered records, and empty/localized output.
 
 These are source-derived synthetic format/parser cases, not scrubbed native

@@ -111,7 +111,6 @@ pub fn unscale(value: i32, dpi: u32) -> i32 {
     (f64::from(value) * f64::from(BASE_DPI) / f64::from(dpi)).round_ties_even() as i32
 }
 
-/// Scales a 96-DPI length to `dpi`, rounding like WinForms `Math.Round` (ties to even).
 pub fn scale(value: i32, dpi: u32) -> i32 {
     if dpi == BASE_DPI {
         return value;
@@ -237,7 +236,7 @@ pub struct Font {
 }
 
 impl Font {
-    /// Creates the GDI font WinForms would create for `spec` on a monitor with `dpi`.
+    /// Creates the GDI font for `spec` at the monitor's `dpi`.
     pub fn new(spec: FontSpec, dpi: u32) -> win::Result<Self> {
         let mut lf = LOGFONTW {
             lfHeight: font_height(spec.points, dpi),

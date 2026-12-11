@@ -30,7 +30,6 @@ use windows::{
     core::{PCWSTR, PWSTR},
 };
 
-/// Runs an absolute executable with bounded lifetime and C# parity error texts.
 pub fn run(
     exe: &Path,
     args: &[&str],
@@ -125,7 +124,6 @@ pub fn run(
     startup.lpAttributeList = attributes.raw();
     let mut process = PROCESS_INFORMATION::default();
     let started = Instant::now();
-    // C# parity: EventLogCleaningService.cs:315-318
     // SAFETY: Absolute application, writable NUL-terminated command, live extended
     // startup and attributes; output storage is complete. Assignment to the job is
     // atomic with process creation, so no child can run outside its lifetime bound.
@@ -159,7 +157,6 @@ pub fn run(
     drop(stdout_write);
     drop(stderr_write);
 
-    // C# parity: EventLogCleaningService.cs:329-330
     let stdout = Reader::start(stdout_read, "stdout")?;
     let stderr = match Reader::start(stderr_read, "stderr") {
         Ok(reader) => reader,
@@ -210,7 +207,6 @@ pub fn run(
         }
     };
     let mut stderr = stderr?;
-    // C# parity: EventLogCleaningService.cs:372-374
     if code != 0 && stderr.trim().is_empty() {
         stderr = format!("Process exited with code {code}.");
     }
@@ -221,12 +217,10 @@ pub fn run(
     })
 }
 fn start_text(exe: &Path) -> String {
-    // C# parity: EventLogCleaningService.cs:326
     format!("Failed to start process: {}", exe.display())
 }
 
 fn cancel_text(exe: &Path, args: &[&str]) -> String {
-    // C# parity: EventLogCleaningService.cs:351
     format!("Process canceled: {} {}", exe.display(), args.join(" "))
 }
 
@@ -282,7 +276,6 @@ fn wait(
             // SAFETY: A live, exited process and writable DWORD output are provided.
             unsafe { GetExitCodeProcess(process.as_raw(), &mut code) }
                 .map_err(|e| Error::from_win("GetExitCodeProcess", e).to_string())?;
-            // C# parity: EventLogCleaningService.cs:372-374 (ExitCode is signed Int32).
             return Ok(code as i32);
         }
         if status == WAIT_FAILED {
@@ -296,7 +289,6 @@ fn wait(
             .to_string());
         }
         if started.elapsed() >= timeout {
-            // C# parity: EventLogCleaningService.cs:366
             return Err(format!(
                 "Process timed out after {}ms: {} {}",
                 timeout.as_millis(),

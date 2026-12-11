@@ -249,20 +249,16 @@ pub(crate) fn legacy_candidates() -> Result<LegacyCandidates> {
 
 /// Reads the legacy global address without substituting any paired device's address.
 pub fn legacy_registry_mac() -> Result<Option<String>> {
-    // C# parity: Hardware/BluetoothInfo.cs:108-116. Reverse the whole value for
-    // length >= 6, including surplus bytes; this quirk applies only to fallback.
+    // In the registry fallback, reverse the entire value at lengths of six bytes or more, including any surplus bytes.
     match super::registry::read_binary(
         r"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Bluetooth Host Controller",
         "LocalRadioAddress",
     ) {
         Ok(bytes) => Ok(registry_address(&bytes)),
-        // C# parity: Hardware/BluetoothInfo.cs:110-113. Absent keys/values and a
-        // value of another type are normal missing data, rather than exceptions.
+        // A missing key, missing value, or wrong registry type means no address was available.
         Err(error) if matches!(error.code, 2 | 3 | 1630) => Ok(None),
         Err(error) => Err(error),
     }
-    // C# parity: Hardware/BluetoothInfo.cs:121-134. The paired Devices key never
-    // contributes a local address, so opening it would not change any result.
 }
 
 fn registry_address(bytes: &[u8]) -> Option<String> {

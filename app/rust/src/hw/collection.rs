@@ -75,7 +75,7 @@ pub(super) fn collect_with_context(
     let mut starts = Vec::with_capacity(selected.len());
     let (sender, receiver) = mpsc::channel();
 
-    // C# parity: HardwareInfoManager.cs:55-70. Start every provider before waiting.
+    // Start every provider before waiting so a slow provider cannot delay the others from starting.
     for (slot, &(index, provider)) in selected.iter().enumerate() {
         let started = Instant::now();
         starts.push(started);
@@ -171,7 +171,6 @@ pub(super) fn collect_with_context(
             sections[slot] = Some(section);
         }
     }
-    // C# parity: HardwareInfoManager.cs:99-103. Return in provider order.
     sections.into_iter().flatten().collect()
 }
 
@@ -306,7 +305,6 @@ fn finish_section(out: Out, title: &'static str, start: Instant) -> Section {
 }
 
 fn record_error(out: &mut Out, title: &'static str, error: &win::Error) {
-    // Approved difference: retain partial output; C# drops it (HardwareInfoManager.cs:73-77).
     out.fallback_failed(title, error)
         .text(&format!("Error retrieving {title} information: {error}"));
 }

@@ -34,7 +34,6 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
 fn append_cache(out: &mut Out) {
     let native = || iphlp::neighbor_table().map(Cache::Native);
     let fallback = || arp_exe().map(Cache::ArpExe);
-    // C# parity: ArpInfo.cs:24-40. A successful empty table must not trigger arp.exe.
     match hw::first_ok(out, "ARP", &[("native", &native), ("arp.exe", &fallback)]) {
         Ok(Cache::Native(entries)) => {
             if !entries.iter().any(relevant_neighbor) {
@@ -64,14 +63,12 @@ fn append_cache(out: &mut Out) {
             format_arp_exe(&output.stdout, out);
         }
         Err(error) => {
-            // C# parity: ArpInfo.cs:175-177. Keep the fixed text around the error (AD-01).
             out.info(
                 "Error",
                 &format!("Unable to retrieve ARP information: {error}"),
             );
         }
     }
-    // C# parity: ArpInfo.cs:29,36,40. Trim the body, preserving identifier/source records.
     out.trim_end();
 }
 
@@ -180,8 +177,7 @@ fn saved_networks(out: &mut Out) -> win::Result<Vec<SavedNetwork>> {
 }
 
 fn arp_exe() -> win::Result<process::Output> {
-    // C# parity: ArpInfo.cs:124-138. Absolute System32 path and a timeout replace the bare
-    // executable name and unbounded WaitForExit, without changing the successful text.
+    // Run arp.exe from System32 with a bounded wait to avoid PATH resolution and an indefinite hang.
     let output = process::run(
         &process::system32("arp.exe"),
         &["-a"],
@@ -198,13 +194,10 @@ fn arp_exe() -> win::Result<process::Output> {
 fn format_neighbors(entries: &[Neighbor], names: &HashMap<u32, String>, out: &mut Out) {
     let mut groups = BTreeMap::<u32, Vec<(bool, String, String)>>::new();
     for entry in entries {
-        // C# parity: IpHlpApi.cs:121-132. Only state 1 is dropped, despite the incorrect
-        // C# enum name/comment. OPT-9 retains Unreachable and Permanent entries.
         let address = &entry.physical_address;
         if !relevant_neighbor(entry) {
             continue;
         }
-        // C# parity: IpHlpApi.cs:99-112. IPv6 scope IDs are deliberately not displayed.
         let ip = ip_text(entry.ip);
         let mac = address
             .iter()
@@ -220,7 +213,6 @@ fn format_neighbors(entries: &[Neighbor], names: &HashMap<u32, String>, out: &mu
         out.info("Status", EMPTY_STATUS);
         return;
     }
-    // C# parity: ArpInfo.cs:49-84. Numeric interface order, then IPv4/IPv6 string order.
     let count = groups.len();
     for (ordinal, (index, mut entries)) in groups.into_iter().enumerate() {
         let name = names
@@ -242,7 +234,6 @@ fn format_neighbors(entries: &[Neighbor], names: &HashMap<u32, String>, out: &mu
                 (if ipv6 { "IPv6" } else { "IP" }, &ip, true),
             ]);
         }
-        // ArpInfo.cs:84 adds a blank after the last group, then :29 trims it away.
         if ordinal + 1 < count {
             out.blank();
         }
@@ -250,7 +241,6 @@ fn format_neighbors(entries: &[Neighbor], names: &HashMap<u32, String>, out: &mu
 }
 
 fn relevant_neighbor(entry: &Neighbor) -> bool {
-    // C# parity: IpHlpApi.cs:121-132. Do not discard Unreachable or Permanent states.
     let address = &entry.physical_address[..entry.physical_address.len().min(32)];
     entry.state != NlnsIncomplete
         && !address.is_empty()
@@ -259,8 +249,7 @@ fn relevant_neighbor(entry: &Neighbor) -> bool {
 }
 
 fn ip_text(ip: IpAddr) -> String {
-    // C# parity: IpHlpApi.cs:105,112. .NET preserves dotted tails for IPv4-compatible
-    // and 0000:5efe ISATAP addresses, where Rust's default display uses hex groups.
+    // Use dotted tails for IPv4-compatible and 0000:5efe ISATAP addresses to preserve the report format.
     if let IpAddr::V6(ipv6) = ip {
         let parts = ipv6.segments();
         let compatible = parts[..6] == [0; 6] && parts[6] != 0;
@@ -283,7 +272,6 @@ fn ip_text(ip: IpAddr) -> String {
 }
 
 fn is_virtual_interface(name: &str) -> bool {
-    // C# parity: ArpInfo.cs:88-99. This is deliberately narrower than the NIC filter.
     let name = name.to_uppercase();
     [
         "VETHERNET",
@@ -301,8 +289,7 @@ fn is_virtual_interface(name: &str) -> bool {
 
 fn format_arp_exe(output: &str, out: &mut Out) {
     let mut has_entries = false;
-    // C# parity: ArpInfo.cs:140-167. English, case-sensitive substrings and space-only
-    // splitting are intentional; the fallback does not normalize case or sort entries.
+    // Parse English arp.exe output with case-sensitive markers and space-only splitting; preserve incoming order and case.
     for line in output.split(['\r', '\n']).filter(|line| !line.is_empty()) {
         if line.contains("Interface:")
             || !line.contains('-')
@@ -327,7 +314,6 @@ fn format_arp_exe(output: &str, out: &mut Out) {
         ]);
     }
     if !has_entries {
-        // C# parity: ArpInfo.cs:170-173. Empty and localized output have the same status.
         out.info("Status", EMPTY_STATUS);
     }
 }

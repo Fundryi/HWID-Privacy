@@ -40,7 +40,6 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     )?;
     out.source("WMI (Win32_DiskDrive)");
     if rows.is_empty() {
-        // C# parity: Hardware/DiskDriveInfo.cs:42. The empty body has no final CRLF.
         out.text("No disk drives detected.").trim_end();
         return Ok(());
     }
@@ -109,8 +108,6 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     };
     let mut queries = queries.into_iter();
     for (row, index) in rows.into_iter().zip(row_indices) {
-        // C# parity: Hardware/DiskDriveInfo.cs:134-138. Null differs from empty;
-        // OEM placeholders and whitespace-trimmed empty strings are preserved.
         let device_id = row
             .str("DeviceID")
             .unwrap_or_else(|| "Unknown Device".into());
@@ -133,7 +130,6 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             details: Vec::new(),
             failures: Vec::new(),
         };
-        // C# parity: Hardware/DiskDriveInfo.cs:140-144 (signed Int32 index).
         if let Some(index) = index {
             let storage::PhysicalQueries {
                 nvme,
@@ -426,8 +422,6 @@ fn collect_ata(
 
 fn disk_error(out: &mut Out, disk: &mut DiskInfo, label: &str, error: &Error) {
     out.fallback_failed(&format!("{} {label}", disk.device_id), error);
-    // C# parity: Hardware/DiskDriveInfo.cs shows nothing when a disk does not
-    // support a query; keep that case in `.diag.txt` only.
     // USB bridges (USBSTOR) reject the unique-ID property with ERROR_INVALID_PARAMETER.
     let unsupported_id = label == "UniqueId (IOCTL)" && error.code == 87;
     if !EXPECTED_UNSUPPORTED.contains(&error.code) && !unsupported_id {

@@ -151,7 +151,6 @@ pub fn call_method(_ns: Namespace, _object_path: &str, _method: &str) -> Result<
     let object_path = _object_path;
     let method = _method;
     with_connection(_ns, |connection| {
-        // C# parity: Hardware/TpmInfo.cs:116-118 (no-input method, out parameters).
         let output = connection
             .exec_method(object_path, method, None)
             .map_err(|e| wmi_error("WMI ExecMethod", e))?
@@ -347,7 +346,6 @@ impl Row {
     /// Returns .NET ToString text, including `Some("")`; None means null or absent.
     pub fn str(&self, _name: &str) -> Option<String> {
         let (name, value) = self.property(_name)?;
-        // C# parity: Hardware/RamInfo.cs:75-79 (untrimmed .NET ToString values).
         Some(match value {
             Variant::Null | Variant::Empty => return None,
             Variant::String(s) => s.clone(),
@@ -397,7 +395,6 @@ impl Row {
     }
     /// Returns the first Boolean in WMI order, excluding a name without case sensitivity.
     pub fn first_bool_except(&self, excluded: &str) -> Option<bool> {
-        // C# parity: Hardware/TpmInfo.cs:131-136 (Boolean out-parameter fallback).
         self._values.iter().find_map(|(name, value)| {
             if name.eq_ignore_ascii_case(excluded) {
                 return None;
@@ -419,7 +416,7 @@ impl Row {
             return None;
         }
         match value {
-            // C# parity: Hardware/MonitorInfo.cs:63 (UInt16[] kept intact, including NULs).
+            // Preserve NULs in the WMI UInt16 array for the parser.
             Variant::Array(values) => values
                 .iter()
                 .map(|v| match v {
@@ -451,7 +448,6 @@ impl Row {
 }
 
 fn net_float(fixed: String, scientific: String, exponential: bool) -> String {
-    // C# parity: HWIDChecker.csproj:17 (invariant .NET general-number formatting).
     match fixed.as_str() {
         "inf" => return "Infinity".into(),
         "-inf" => return "-Infinity".into(),
@@ -697,7 +693,7 @@ mod tests {
 
     #[test]
     fn dotnet_float_text_from_net10_oracle() {
-        // Measured against .NET 10.0.11 InvariantCulture, as in HWIDChecker.csproj:17.
+        // Measured against .NET 10.0.11 InvariantCulture.
         for (value, text) in [
             (Variant::R4(0.0001), "0.0001"),
             (Variant::R4(0.00001), "1E-05"),

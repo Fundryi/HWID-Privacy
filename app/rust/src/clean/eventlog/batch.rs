@@ -43,7 +43,6 @@ pub(super) enum Attempt {
 
 pub(super) fn probe_skip(standard: bool, enabled: &Result<bool>) -> Option<Attempt> {
     match enabled {
-        // C# parity: EventLogCleaningService.cs:453-468,495 (disabled standard logs are attempted).
         Ok(false) if !standard => Some(Attempt::Disabled),
         // C9: only proven absence skips a standard log; other probe failures still attempt it.
         Err(error)

@@ -1,5 +1,3 @@
-//! Owned by WP-10b: modal legacy raw report view (C# `SectionedViewForm.DebugButton_Click`).
-
 use super::controls::{Ctl, EditSpec};
 use super::layout::Node;
 use super::msgbox::{self, Buttons, Icon};
@@ -18,7 +16,6 @@ const TEXT: u16 = 1;
 
 /// Shows a fresh raw report in the modal Old View window.
 pub fn show(owner: HWND, mask: bool, options: hw::CollectionOptions) {
-    // C# parity: SectionedViewForm.cs:833 collects again instead of showing the main snapshot.
     let report = match collect(owner, mask, options) {
         Some(Ok(report)) => report,
         Some(Err(error)) => {
@@ -36,7 +33,7 @@ fn old_view_error(owner: HWND, text: &str) {
     msgbox::show(owner, text, "Old View Error", Buttons::Ok, Icon::Error);
 }
 
-/// Collects on a worker while the UI keeps running (C# `await`); `None` when the owner is gone.
+/// Collects on a worker while the UI keeps running; `None` when the owner is gone.
 /// The wait is bounded by the 60 s per-provider deadline of `hw::collect_all`.
 fn collect(
     owner: HWND,
@@ -92,9 +89,7 @@ fn collect(
     result.into_inner()
 }
 
-/// Shows `report` in the modal Old View form (`SectionedViewForm.cs:836-858`).
 pub(crate) fn show_text(owner: HWND, title: &str, report: String, wrap: bool) -> win::Result<()> {
-    // AD-39: C# keeps the outer 1000x700 at every DPI (.NET 10 probe, WP-10b report); scaled here.
     let mut spec = FormSpec::new(
         title,
         WindowSize::Outer {
@@ -103,11 +98,10 @@ pub(crate) fn show_text(owner: HWND, title: &str, report: String, wrap: bool) ->
         },
     );
     spec.back = theme::OLD_VIEW_BACKGROUND;
-    // DESIGN.md 11.5: a minimum (C# has none) and the work-area clamp of every form.
     spec.min = Some(theme::OLD_VIEW_MIN_SIZE);
     spec.find_keys = true;
     // BorderStyle stays the Fixed3D default. The well sits inside the window padding and
-    // opens with nothing selected (DESIGN.md 4; C# selected the whole report).
+    // opens with nothing selected (DESIGN.md 4).
     let mut edit = EditSpec::new(
         theme::OLD_VIEW_FONT,
         theme::OLD_VIEW_TEXT,

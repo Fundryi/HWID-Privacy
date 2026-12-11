@@ -26,7 +26,6 @@ use windows::Win32::{
 };
 use windows::core::PCWSTR;
 
-/// The selected storage identifier, preserving raw bytes and C# ASCII decoding.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Identifier {
     /// Uppercase colon-separated bytes, including binary 16-byte identifiers.
@@ -379,7 +378,6 @@ pub fn physical_identifier(index: u32) -> Result<StorageIdentifiers> {
 fn physical_identifier_until(index: u32, deadline: Instant) -> Result<StorageIdentifiers> {
     let started = Instant::now();
     let data = bounded("StorageDeviceIdProperty", deadline, move || {
-        // C# parity: Services/Win32/StorageDeviceIdQuery.cs:202-211 (read access).
         let handle = ioctl::open_device(&format!(r"\\.\PHYSICALDRIVE{index}"), GENERIC_READ.0)?;
         // Include the SDK AdditionalParameters tail, with zero-initialized padding.
         let mut query = vec![0; size_of::<STORAGE_PROPERTY_QUERY>()];
@@ -1248,7 +1246,6 @@ pub fn physical_layout(index: u32) -> Result<Option<DiskLayout>> {
 
 fn physical_layout_until(index: u32, deadline: Instant) -> Result<Option<DiskLayout>> {
     bounded("IOCTL_DISK_GET_DRIVE_LAYOUT_EX", deadline, move || {
-        // C# parity: Services/Win32/StorageDeviceIdQuery.cs:354-363.
         let handle = ioctl::open_device(&format!(r"\\.\PHYSICALDRIVE{index}"), GENERIC_READ.0)?;
         parse_layout(&ioctl::device_io_control(
             &handle,
@@ -1308,8 +1305,7 @@ fn parse_descriptor(data: &[u8]) -> Result<Option<Identifier>> {
         let value = data.get(offset + PAYLOAD..end).ok_or_else(|| {
             Error::msg("storage descriptor", "identifier size exceeds descriptor")
         })?;
-        // C# parity: Services/Win32/StorageDeviceIdQuery.cs:519-540. Association
-        // does not filter selection: first ASCII, then nonzero binary 8/16, first.
+        // Ignore Association; select the first ASCII candidate, then the first nonzero 8- or 16-byte binary candidate, then the first fallback.
         let rank = if code == StorageIdCodeSetAscii.0 as u32
             && (kind == StorageIdTypeScsiNameString.0 as u32
                 || kind == StorageIdTypeVendorId.0 as u32
@@ -1329,8 +1325,7 @@ fn parse_descriptor(data: &[u8]) -> Result<Option<Identifier>> {
             best_rank = rank;
         }
         // Real drivers set the last NextOffset to its aligned size, which may point
-        // at or past Size. C# parity: Services/Win32/StorageDeviceIdQuery.cs:541-545
-        // (stop at count or a zero NextOffset and keep the best identifier so far).
+        // at or past Size.
         if i + 1 == count || next == 0 {
             break;
         }
@@ -1343,7 +1338,6 @@ fn parse_descriptor(data: &[u8]) -> Result<Option<Identifier>> {
         offset += next;
     }
     Ok(best.map(|(code, value)| {
-        // C# parity: Services/Win32/StorageDeviceIdQuery.cs:306-311,595-609.
         // ASCII decoding replaces high bytes with '?' and trims only trailing NUL.
         let printable =
             !value.is_empty() && value.iter().all(|&b| b == 0 || (32..=126).contains(&b));
@@ -1476,7 +1470,6 @@ fn parse_layout(data: &[u8]) -> Result<Option<DiskLayout>> {
         data,
         offset_of!(DRIVE_LAYOUT_INFORMATION_EX, PartitionStyle),
     )?;
-    // C# parity: Services/Win32/StorageDeviceIdQuery.cs:460-469 (RAW has no IDs).
     if style != PARTITION_STYLE_GPT.0 as u32 && style != PARTITION_STYLE_MBR.0 as u32 {
         return Ok(None);
     }
@@ -1510,7 +1503,6 @@ fn parse_layout(data: &[u8]) -> Result<Option<DiskLayout>> {
     if is_gpt {
         for i in 0..count {
             let offset = HEADER + i * size_of::<PARTITION_INFORMATION_EX>();
-            // C# parity: Services/Win32/StorageDeviceIdQuery.cs:438-457.
             if dword(
                 data,
                 offset + offset_of!(PARTITION_INFORMATION_EX, PartitionStyle),
@@ -1560,7 +1552,6 @@ fn single_extent_disk(data: &[u8]) -> Result<Option<u32>> {
     Ok(disk)
 }
 
-/// Formats bytes as the C# uppercase, colon-separated hexadecimal representation.
 pub fn colon_hex(bytes: &[u8]) -> String {
     bytes
         .iter()
@@ -1570,7 +1561,6 @@ pub fn colon_hex(bytes: &[u8]) -> String {
 }
 
 fn guid_text(bytes: [u8; 16]) -> String {
-    // C# parity: Hardware/DiskDriveInfo.cs:185-191 (Guid D, uppercase).
     format!(
         "{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
         u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),

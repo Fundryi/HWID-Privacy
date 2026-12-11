@@ -13,7 +13,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// The unchanged channel consumed by deployed C# and Rust copies.
+/// Keep this URL stable: deployed copies use it to download updates.
 pub const UPDATE_URL: &str = "https://github.com/Fundryi/HWID-Privacy/raw/main/HWIDChecker.exe";
 /// A checked download whose private owner preserves its bytes and cleans up on decline.
 pub struct Downloaded {
@@ -22,7 +22,7 @@ pub struct Downloaded {
     response: http::Download,
     executable: PathBuf,
 }
-/// The C# hash comparison result, with the single download retained when different.
+/// Hash comparison result, retaining the download when hashes differ.
 pub enum UpdateCheck {
     UpToDate,
     Available(Downloaded),
@@ -59,7 +59,6 @@ fn channel_url() -> win::Result<String> {
         .duration_since(UNIX_EPOCH)
         .map_err(|e| win::Error::msg("Update timestamp", e.to_string()))?
         .as_secs();
-    // C# parity: Services/AutoUpdateService.cs:93 (Unix seconds, not a version endpoint).
     Ok(format!("{base}?cb={seconds}"))
 }
 
@@ -69,15 +68,13 @@ fn check_url(
     cancel: &process::Cancel,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<UpdateCheck, String> {
-    // C# parity: Services/AutoUpdateService.cs:106 (fixed prefix before the download or
-    // remote-hash error, so the UI line is `Error checking for updates: Failed to get ...`).
     let remote =
         |e: win::Error| format!("Failed to get GitHub file SHA256 for HWIDChecker.exe: {e}");
     let response = http::download(url, cancel, progress).map_err(remote)?;
     let sha256 = hash::sha256_bytes(&response.bytes).map_err(remote)?;
     // A local hash failure is returned instead of silently treating it as a mismatch.
     let local = hash::sha256(executable).map_err(text)?;
-    // C# parity: Services/AutoUpdateService.cs:66-77 (hash equality, never version ordering).
+    // Update availability is determined by hash equality, independent of version ordering.
     if report::eq_ignore_case(&local, &sha256) {
         return Ok(UpdateCheck::UpToDate);
     }
@@ -154,7 +151,7 @@ fn install(d: &mut Downloaded) -> win::Result<()> {
             ));
         }
     }
-    // C# parity: Services/AutoUpdateService.cs:272-273 (exit only after the new executable starts).
+    // Exit only after the replacement executable has started successfully.
     std::process::exit(0)
 }
 
@@ -585,13 +582,12 @@ mod tests {
         let error = check_url(&url, local.path(), &process::Cancel::new(), &mut |_, _| {})
             .err()
             .expect("HTTP failure");
-        // C# shows `Error checking for updates: Failed to get GitHub file SHA256 ...: {inner}`.
         assert_eq!(
             error,
             "Failed to get GitHub file SHA256 for HWIDChecker.exe: HTTP GET failed: 0x00000000 HTTP status 404"
         );
         requests(server, 1);
-        println!("Check error text keeps the C# prefix: passed");
+        println!("Check error text keeps the fixed prefix: passed");
 
         // Use the actual library-test path so install's current-exe identity check is real.
         let current = std::env::current_exe().expect("test exe");

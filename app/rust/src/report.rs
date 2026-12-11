@@ -257,12 +257,10 @@ impl Out {
 
 /// Returns the main report separator with CRLF.
 pub fn separator() -> String {
-    // C# parity: TextFormattingService.cs:40-43.
     format!("{}\r\n", "=".repeat(93))
 }
 /// Centers text using .NET UTF-16 string length and trailing CRLF.
 pub fn centered(text: &str) -> String {
-    // C# parity: TextFormattingService.cs:60-63. PadLeft never truncates long text.
     format!(
         "{}{text}\r\n",
         " ".repeat(93_usize.saturating_sub(text.encode_utf16().count()) / 2)
@@ -270,12 +268,10 @@ pub fn centered(text: &str) -> String {
 }
 /// Formats the report header.
 pub fn format_header(text: &str) -> String {
-    // C# parity: TextFormattingService.cs:13-20.
     format!("{}{}{}", separator(), centered(text), separator())
 }
 /// Formats a titled section and ensures a final CRLF.
 pub fn format_section(title: &str, content: &str) -> String {
-    // C# parity: TextFormattingService.cs:22-38. Preserve the body's existing whitespace.
     format!(
         "{}{content}{}",
         format_header(title),
@@ -288,12 +284,10 @@ pub fn format_section(title: &str, content: &str) -> String {
 }
 /// Formats a single labeled value.
 pub fn info_line(label: &str, value: &str) -> String {
-    // C# parity: TextFormattingService.cs:50-53.
     format!("{label}: {value}\r\n")
 }
 /// Formats labeled values separated by the legacy pipe delimiter.
 pub fn combined_line(items: &[(&str, &str)]) -> String {
-    // C# parity: TextFormattingService.cs:55-58. An empty list still appends a line.
     format!(
         "{}\r\n",
         items
@@ -305,12 +299,10 @@ pub fn combined_line(items: &[(&str, &str)]) -> String {
 }
 /// Returns the legacy item separator with CRLF.
 pub fn item_separator() -> String {
-    // C# parity: TextFormattingService.cs:45-48.
     format!("{}\r\n", "-".repeat(40))
 }
 /// Formats device groups separated by the legacy item separator.
 pub fn device_group(devices: &[Vec<(&str, &str)>]) -> String {
-    // C# parity: TextFormattingService.cs:65-81. Separators go between groups only.
     devices
         .iter()
         .map(|items| {
@@ -324,7 +316,6 @@ pub fn device_group(devices: &[Vec<(&str, &str)>]) -> String {
 }
 /// Applies the section-view trim and empty-body placeholder.
 pub fn section_content(content: &str) -> String {
-    // C# parity: SectionedViewForm.cs:544-548.
     let content = trim_net(content);
     if content.is_empty() {
         "No data available".to_owned()
@@ -334,7 +325,6 @@ pub fn section_content(content: &str) -> String {
 }
 /// Formats sections for the main-window export, preserving provider order.
 pub fn export_text(sections: &[Section]) -> String {
-    // C# parity: SectionedViewForm.cs:717-721. Export has its own short headings.
     sections
         .iter()
         .map(|section| {
@@ -348,7 +338,6 @@ pub fn export_text(sections: &[Section]) -> String {
 }
 /// Pads to the requested width counted in UTF-16 units.
 pub fn pad_right_utf16(text: &str, width: usize) -> String {
-    // C# parity: RamInfo.cs:48-54. Left-aligned columns count UTF-16 units.
     format!(
         "{text}{}",
         " ".repeat(width.saturating_sub(text.encode_utf16().count()))
@@ -356,12 +345,10 @@ pub fn pad_right_utf16(text: &str, width: usize) -> String {
 }
 /// Trims whitespace using the plan's .NET-compatible character rule.
 pub fn trim_net(text: &str) -> &str {
-    // C# parity: SectionedViewForm.cs:544. Rust and .NET use Unicode whitespace here.
     text.trim_matches(char::is_whitespace)
 }
 /// Compares labels using .NET's ordinal case-insensitive, non-expanding casing.
 pub fn eq_ignore_case(left: &str, right: &str) -> bool {
-    // C# parity: HardwareInfoManager.cs:112; SectionedViewForm.cs:557.
     let mut right = right.chars();
     left.chars().all(|left| {
         right

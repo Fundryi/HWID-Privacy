@@ -1,5 +1,3 @@
-//! Owned by WP-14: device cleaning window (`CleanDevicesForm.cs`).
-//!
 //! The scan and the removal run on worker threads; their results come back as `Event::Worker`
 //! messages of the current generation. The modal confirm dialog and the whitelist window run
 //! on the UI thread from inside the handler, so no `RefCell` borrow is held across them.
@@ -22,7 +20,6 @@ const CLOSE: u16 = 2;
 const SCAN_AGAIN: u16 = 3;
 const WHITELIST: u16 = 4;
 const AUTO_CLOSE_TIMER: usize = 1;
-// C# parity: CleanDevicesForm.cs:326. `ScheduleAutoClose(int delayMs = 1000)`.
 const AUTO_CLOSE_MS: u32 = 1000;
 const SEPARATOR: &str = "----------------------------------------";
 const NOT_CLOSED: &str =
@@ -33,7 +30,6 @@ const CLOSE_WHILE_REMOVING: &str = "Devices are being removed. Devices already r
 
 /// Shows the modal device cleaning window.
 pub fn show(owner: HWND) {
-    // C# parity: CleanDevicesForm.cs:195-201. Checked in Load, so the window never shows.
     if !win::security::is_admin() {
         msgbox::show(
             owner,
@@ -52,7 +48,7 @@ type Remove = Box<dyn FnOnce(&[usize], &Cancel, &dyn Fn(&str)) -> bool + Send>;
 
 /// A finished scan as the window sees it.
 struct Found {
-    /// Display copy (C# `ghostDevices`); the native snapshot stays inside `remove`.
+    /// Display copy; the native snapshot stays inside `remove`.
     devices: Vec<GhostDevice>,
     /// Scan sources that left a device without data (AD-03).
     errors: Vec<String>,
@@ -90,16 +86,15 @@ enum Msg {
         auto_close: bool,
         complete: bool,
     },
-    /// A worker panicked; same path as a C# exception in `StartCleaningProcess`.
+    /// A worker panicked.
     Panic(String),
 }
 
 struct State {
     scanner: fn() -> Result<Found, String>,
-    /// C# `isProcessing`.
     busy: Cell<bool>,
     removing: Cell<bool>,
-    /// C# `ghostDevices` (display copy; the native snapshot stays inside `Scan`).
+    /// Display copy; the native snapshot stays inside `Scan`.
     devices: RefCell<Option<Vec<GhostDevice>>>,
     /// Stops further removals once the user confirms a close.
     cancel: RefCell<Cancel>,
@@ -138,7 +133,6 @@ fn run(owner: HWND, scanner: fn() -> Result<Found, String>) {
         }
     });
     if let Err(error) = shown {
-        // C# parity: SectionedViewForm.cs:755.
         msgbox::show(
             owner,
             &format!("Error opening device cleaning: {error}"),
@@ -176,7 +170,6 @@ fn handle(form: &Form, st: &State, event: Event) -> bool {
     true
 }
 
-/// C# `StartCleaningProcess` up to the scan.
 fn start(form: &Form, st: &State) {
     form.kill_timer(AUTO_CLOSE_TIMER);
     form.next_generation();
@@ -187,7 +180,6 @@ fn start(form: &Form, st: &State) {
     }
     form.edit_set_text(OUTPUT, "");
     *st.devices.borrow_mut() = None;
-    // C# parity: CleanDevicesForm.cs:218. The message's own CRLF plus the appended one.
     status(form, "Scanning for non-present (ghost) devices...\r\n");
     let Some(poster) = form.poster() else {
         return;
@@ -236,7 +228,6 @@ fn on_msg(form: &Form, st: &State, msg: Msg) {
     }
 }
 
-/// C# `StartCleaningProcess` from the scan result to the confirmation.
 fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, String>) {
     let Found {
         devices: found,
@@ -250,8 +241,7 @@ fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, 
     let list = match list {
         Ok(list) => list,
         Err(error) => {
-            // AD-26: a bad whitelist file never unlocks removal. C# would have thrown at the
-            // first IsDeviceWhitelisted call (CleanDevicesForm.cs:227), before the list.
+            // AD-26: A bad whitelist file must never unlock device removal.
             status(form, whitelist::READ_FAILURE);
             fail(form, st, &error);
             return;
@@ -278,8 +268,6 @@ fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, 
                 form.set_timer(AUTO_CLOSE_TIMER, AUTO_CLOSE_MS);
             }
         } else {
-            // Unclear devices are not whitelisted; the C# sentence would be false here. No
-            // auto-close, so the `Presence unclear` lines stay readable.
             status(
                 form,
                 "\r\nNo devices can be removed. Devices with unclear presence are kept.",
@@ -332,7 +320,6 @@ fn scanned(form: &Form, st: &State, scan: Found, list: Result<Vec<GhostDevice>, 
 
 /// The device block, the three totals, and the indices that may be removed.
 fn scan_lines(found: &[GhostDevice], list: &[GhostDevice]) -> (Vec<String>, Vec<usize>) {
-    // C# parity: CleanDevicesForm.cs:233-249.
     let mut lines = vec!["The following non-present (ghost) devices were found:".to_owned()];
     let mut removable = Vec::new();
     let mut whitelisted = 0;
@@ -356,16 +343,14 @@ fn scan_lines(found: &[GhostDevice], list: &[GhostDevice]) -> (Vec<String>, Vec<
     }
     lines.push(SEPARATOR.to_owned());
     lines.push(format!("Total non-present devices found: {}", found.len()));
-    // AD-24: counted directly; C# `total - removable` would count Unclear as whitelisted.
     lines.push(format!("Whitelisted devices: {whitelisted}"));
     lines.push(format!("Devices that can be removed: {}", removable.len()));
     (lines, removable)
 }
 
-/// C# `catch` in `StartCleaningProcess`, then `finally`.
 fn fail(form: &Form, st: &State, error: &str) {
-    // C# parity: CleanDevicesForm.cs:289-291 (HandleError format, then the box). Raised after
-    // worker results, so the box belongs to the active window (DESIGN.md 8.5).
+    // Show the error box after handling worker results so the active window owns it
+    // (DESIGN.md 8.5).
     status(form, &format!("Error in Cleaning Process: {error}"));
     msgbox::show(
         msgbox::active_window(),
@@ -377,7 +362,6 @@ fn fail(form: &Form, st: &State, error: &str) {
     finish(form, st);
 }
 
-/// C# `finally` in `StartCleaningProcess`.
 fn finish(form: &Form, st: &State) {
     st.busy.set(false);
     st.removing.set(false);
@@ -425,8 +409,6 @@ fn manage_whitelist(form: &Form, st: &State) {
     match devices {
         Some(list) if !list.is_empty() => {
             if whitelist_window::show(form.hwnd(), &list) {
-                // C# parity: CleanDevicesForm.cs:310-313. No rescan; the next scan re-reads
-                // the file (AD-27).
                 status(form, "\r\nDevice whitelist has been updated.");
             }
         }
@@ -443,7 +425,6 @@ fn manage_whitelist(form: &Form, st: &State) {
 }
 
 fn status(form: &Form, message: &str) {
-    // C# parity: CleanDevicesForm.cs:48-50. AppendText(message + CRLF), then ScrollToCaret.
     form.edit_append(OUTPUT, &format!("{message}\r\n"));
 }
 
@@ -458,7 +439,6 @@ fn thread_error(error: std::io::Error) -> String {
 
 fn tree() -> Vec<Node> {
     let action = |id: u16, text: &str| {
-        // C# parity: CleanDevicesForm.cs:176-191. ApplyStyle overrides the 12,4 padding.
         let spec = if id == SCAN_AGAIN {
             ButtonSpec::primary(text)
         } else {
@@ -1044,13 +1024,13 @@ mod tests {
             let confirm = wait("confirm", 10, || top("Confirm Device Removal", false));
             std::thread::sleep(Duration::from_millis(300));
             log.push(format!(
-                "dpi {dpi}; cleaner client {:?} (C# {:?}); cleaner enabled during confirm: {}",
+                "dpi {dpi}; cleaner client {:?} (expected {:?}); cleaner enabled during confirm: {}",
                 client(form),
                 (s(920), s(640)),
                 enabled(form)
             ));
             log.push(format!(
-                "confirm client {:?} (C# {:?}); focus {:?}; warning {:?}",
+                "confirm client {:?} (expected {:?}); focus {:?}; warning {:?}",
                 client(confirm),
                 (s(520), s(210)),
                 focus_text(ui_thread),
@@ -1159,7 +1139,7 @@ mod tests {
             let count =
                 unsafe { SendMessageW(child_class(wl, "ListBox"), LB_GETCOUNT, None, None).0 };
             log.push(format!(
-                "whitelist: client {:?} (C# {:?}), items {count}, cleaner enabled {}, focus {:?}, \
+                "whitelist: client {:?} (expected {:?}), items {count}, cleaner enabled {}, focus {:?}, \
                  footer {}",
                 client(wl),
                 (s(920), s(640)),
@@ -1228,7 +1208,7 @@ mod tests {
                 move_to(form, m.left + 20, m.top + 20);
                 let d = dpi_of(form);
                 log.push(format!(
-                    "monitor {i}: dpi {d}, client {:?} (C# {:?}), footer {}",
+                    "monitor {i}: dpi {d}, client {:?} (expected {:?}), footer {}",
                     client(form),
                     (920 * d as i32 / 96, 640 * d as i32 / 96),
                     buttons(form, &FOOTER)
@@ -1389,7 +1369,7 @@ mod tests {
             save("fake-all-whitelisted.txt", &text);
             gone("auto-close", form);
             log.push(format!(
-                "all whitelisted: C# line, no confirm, auto-closed {} ms after the line was seen",
+                "all whitelisted: all-whitelisted status line, no confirm, auto-closed {} ms after the line was seen",
                 seen.elapsed().as_millis()
             ));
         }

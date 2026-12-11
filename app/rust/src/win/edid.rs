@@ -9,7 +9,7 @@ pub struct Edid {
     pub manufacturer: String,
     /// Model and string-serial descriptors in base-block order.
     pub descriptors: Vec<(&'static str, String)>,
-    /// Little-endian serial after suppressing the three C# numeric placeholders.
+    /// Little-endian serial with reserved numeric placeholders suppressed.
     pub numeric_serial: Option<u32>,
     /// Little-endian manufacturer-assigned product code (including zero).
     pub product_code: u16,
@@ -54,15 +54,13 @@ pub fn parse(bytes: &[u8]) -> Result<Edid> {
     if bytes[..8] != [0, 255, 255, 255, 255, 255, 255, 0] {
         return Err(Error::msg("EDID", "invalid base-block header"));
     }
-    // C# parity: Hardware/MonitorInfo.cs:161-167. Keep the legacy 5-bit letter decode.
     let manufacturer_code = u16::from_be_bytes([bytes[8], bytes[9]]);
     let manufacturer = [10, 5, 0]
         .into_iter()
         .map(|shift| char::from(((manufacturer_code >> shift) & 31) as u8 + b'A' - 1))
         .collect();
     let mut descriptors = Vec::new();
-    // C# parity: Hardware/MonitorInfo.cs:204-217. Only the first two bytes gate a
-    // descriptor; preserve duplicate tags, order, leading spaces and ASCII replacement.
+    // Check only the first two bytes of each EDID descriptor; preserve duplicate tags, ordering, leading spaces, and ASCII replacement.
     for offset in (54..=108).step_by(18) {
         if bytes[offset] != 0 || bytes[offset + 1] != 0 {
             continue;
@@ -82,7 +80,6 @@ pub fn parse(bytes: &[u8]) -> Result<Edid> {
         }
     }
     let serial = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
-    // C# parity: Hardware/MonitorInfo.cs:239-243. Only these three numeric placeholders hide.
     let numeric_serial = (!matches!(serial, 0 | 0xffff_ffff | 0x0101_0101)).then_some(serial);
     let year = 1990 + u16::from(bytes[17]);
     // EDID 1.0-1.3 allow weeks 1-53; 1.4 adds week 54 and model year (0xff).
@@ -692,9 +689,9 @@ mod tests {
     }
 
     #[test]
-    fn wp08_descriptor_order_duplicates_and_ascii_trim_match_csharp() {
+    fn wp08_preserves_descriptor_order_duplicates_and_ascii_trim() {
         let mut base = bytes(&fixture()["registry"][0]);
-        base[56] = 7; // C# deliberately does not require bytes 2/4 to be zero.
+        base[56] = 7; // EDID text descriptors are accepted with nonzero bytes 2 and 4.
         base[58] = 7;
         base[59..72].copy_from_slice(b" \x80AB\n\r \0     ");
         base[90..108].fill(0);

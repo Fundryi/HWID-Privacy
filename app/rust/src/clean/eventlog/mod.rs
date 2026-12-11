@@ -185,7 +185,6 @@ fn finish_clean(
             }
         };
         checkpoint(cancel)?;
-        // C# parity: EventLogCleaningService.cs:558-571 (discovery failure keeps the standard summary).
         emit(&format!("Skipped additional log discovery: {error}"));
         break Vec::new();
     };

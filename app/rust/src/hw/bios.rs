@@ -122,7 +122,7 @@ fn query_fields<const N: usize>(
         .filter_map(|(&name, needed)| needed.then_some(name))
         .collect();
     match query(class, &selected) {
-        // C# parity: BiosInfo.cs:30-47. Later WMI rows overwrite even null/empty properties.
+        // Later WMI rows overwrite earlier ones, even with null or empty properties.
         Ok(rows) => names.map(|name| {
             rows.last()
                 .and_then(|row| row.str(name))
@@ -139,7 +139,6 @@ fn smbios_fields(smbios: Option<&Smbios>) -> ([&str; 8], String) {
     let mut fields = [""; 8];
     let mut uuid = String::new();
     if let Some(smbios) = smbios {
-        // C# parity: FirmwareTable.cs:124-129,198-227. Later present fields overwrite earlier ones.
         for record in &smbios.structures {
             let (target, offsets): (&mut [&str], &[usize]) = match record.kind {
                 0 => (&mut fields[..3], &[4, 5, 8]),
@@ -154,7 +153,7 @@ fn smbios_fields(smbios: Option<&Smbios>) -> ([&str; 8], String) {
             if record.kind == 1
                 && let Some(bytes) = record.formatted.get(8..0x18)
             {
-                // C# parity: FirmwareTable.cs:218-223,262-270. All versions and sentinel UUIDs swap.
+                // Normalize UUID field byte order for all SMBIOS versions, including sentinel UUIDs.
                 uuid = format!(
                     "{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
                     bytes[3],
@@ -194,7 +193,6 @@ fn write_information(
             direct.to_owned()
         }
     };
-    // C# parity: BiosInfo.cs:50-78. No trimming; four fields remain WMI-only.
     out.info("Manufacturer", &prefer_direct(fields[0], &bios[0]))
         .info("Vendor", &product[0])
         .info("Version", &prefer_direct(fields[1], &bios[1]))

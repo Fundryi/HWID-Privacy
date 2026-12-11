@@ -32,7 +32,7 @@ pub struct Gpu {
     pub index: u32,
     /// The driver-reported display name.
     pub name: String,
-    /// Text following UUID, preserving the C# delimiter and whitespace.
+    /// Text after the UUID label, including its delimiter and whitespace.
     pub uuid_suffix: Option<String>,
     /// A domain-zero PCI bus, if the vendor source proved it.
     pub pci_bus: Option<u32>,
@@ -650,8 +650,6 @@ fn parse_smi(text: &str) -> Result<Vec<Gpu>> {
         ));
     }
     let mut gpus = Vec::new();
-    // C# parity: Hardware/GpuInfo.cs:45-64. MIG/non-GPU lines are ignored,
-    // names are trimmed before UUID's trailing ')' is removed (including CRLF).
     for line in text.split('\n').filter(|line| line.starts_with("GPU ")) {
         let (header, info) = line
             .split_once(':')
@@ -1002,7 +1000,7 @@ macro_rules! interface {
 pub fn boards() -> Result<Capture<Board>> {
     let library = VendorLibrary::load(&process::system32("nvapi64.dll"))?;
     let query = symbol!(library, c"nvapi_QueryInterface", Query);
-    // C# parity: Services/Win32/NvApi.cs:16-19,32-62. Cdecl and version 20 | 1<<16.
+    // NVAPI declares this entry point cdecl and expects the version field to be `20 | (1 << 16)`.
     let initialize = interface!(query, 0x0150_E828_u32, End);
     let unload = interface!(query, 0xD22B_DD7E_u32, End);
     let enumerate = interface!(query, 0xE5AC_921F_u32, EnumGpus);
@@ -1079,14 +1077,12 @@ pub fn boards() -> Result<Capture<Board>> {
     Ok(capture)
 }
 
-/// Formats raw board bytes as C# ASCII, or uppercase hex without separators (AD-13).
 pub fn board_value(bytes: &[u8; 16]) -> Option<String> {
     if repeated(bytes) {
         return None;
     }
     if bytes.iter().all(|&b| b == 0 || (0x20..=0x7e).contains(&b)) {
-        // C# parity: Services/Win32/NvApi.cs:119-121. Trim only trailing NULs;
-        // reject whitespace and ASCII '0', preserving embedded NULs and spaces.
+        // Trim only trailing NULs, preserve embedded NULs and spaces, and reject blank values and the ASCII '0' placeholder.
         let value = String::from_utf8_lossy(bytes)
             .trim_end_matches('\0')
             .to_owned();
@@ -1400,7 +1396,7 @@ mod tests {
     }
 
     #[test]
-    fn nvidia_smi_parser_keeps_csharp_crlf_and_uuid_delimiters() {
+    fn nvidia_smi_parser_preserves_crlf_and_uuid_delimiters() {
         let address = PciAddress {
             bus: 1,
             device: 2,

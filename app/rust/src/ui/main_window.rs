@@ -1,6 +1,4 @@
-//! Owned by WP-10b: the main hardware window (C# `SectionedViewForm` with `isMainWindow: true`).
-//!
-//! Load flow (`SectionedViewForm.cs:496-604`): every section starts as `Loading...` with the
+//! Every section starts as `Loading...` with the
 //! loading overlay shown; one worker runs all providers; the sections fill only when all are done
 //! (OPT-4). Each load has an id, so only the newest load's result is applied (F26, AD-41).
 
@@ -60,8 +58,6 @@ const OLD_VIEW_TEXT: &str = "Old View";
 const OLD_VIEW_LOADING: &str = "Loading...";
 const LOADING_TEXT: &str = "Loading hardware information...";
 const LOAD_ERROR: &str = "Error loading hardware information";
-// C# parity: SectionedViewForm.cs:251-271, left to right. The C# emoji prefixes are icon-font
-// glyphs here (DESIGN.md 14).
 const FOOTER_BUTTONS: [(u16, &str, char); 6] = [
     (REFRESH, "Refresh", glyph::REFRESH),
     (EXPORT, "Export", glyph::SAVE),
@@ -84,7 +80,7 @@ struct State {
     /// The sections (`hw::PROVIDERS`) in provider order; bodies are raw provider text (`Loading...` while a
     /// load runs).
     sections: RefCell<Vec<Section>>,
-    /// Index of the highlighted sidebar item (C# finds it by its `BackColor`).
+    /// Index of the highlighted sidebar item.
     active: Cell<usize>,
     /// Id of the newest load; older results are dropped (F26).
     load: Cell<u64>,
@@ -120,7 +116,6 @@ type Handler = Box<dyn Fn(&Form, Event) -> bool>;
 
 /// The form spec, the control tree, and the event handler of the main window.
 fn parts() -> (FormSpec, Vec<Node>, Handler) {
-    // C# parity: SectionedViewForm.cs:62-71.
     let mut spec = FormSpec::new(
         &format!("HWID Checker {}", env!("CARGO_PKG_VERSION")),
         WindowSize::Client(theme::MAIN_CLIENT_SIZE),
@@ -186,8 +181,6 @@ fn handle(form: &Form, state: &State, event: Event) {
         Event::Created => {
             load_settings(form, state);
             form.set_checked(super::find::ALL_SECTIONS, true);
-            // C# parity: SectionedViewForm.cs:53-55 starts the load in the constructor, so the
-            // first paint already shows the loading state and the `Loading...` bodies.
             let load = begin_load(form, state);
             responsive(form, state, form.client_size());
             form.relayout();
@@ -245,7 +238,6 @@ fn on_msg(form: &Form, state: &State, msg: Msg) {
 fn on_click(form: &Form, state: &State, id: u16) {
     match id {
         REFRESH => {
-            // C# parity: SectionedViewForm.cs:684-690; Refresh stays enabled during a load.
             let load = begin_load(form, state);
             spawn_load(form, state, load, true);
         }
@@ -258,13 +250,12 @@ fn on_click(form: &Form, state: &State, id: u16) {
         EXPORT | COPY => {}
         COMPARE_EXPORTS | COMPARE_NOW => compare_exports(form, state, id),
         // The frozen dialogs report their own errors; a panic in one reaches the kit's handler
-        // boundary (AD-42) instead of C#'s `Error opening ...` boxes.
+        // boundary (AD-42).
         CLEAN_DEVICES => clean_devices::show(form.hwnd()),
         CLEAN_LOGS => clean_logs::show(form.hwnd()),
         // `check_and_update` owns the button's `⟳ Checking...` state (WP-17).
         UPDATES => on_updates(form, state),
         OLD_VIEW => {
-            // C# parity: SectionedViewForm.cs:821-872.
             set_button_text(form, OLD_VIEW, false, OLD_VIEW_LOADING);
             raw_view::show(form.hwnd(), state.mask.get(), collection_options(state));
             set_button_text(form, OLD_VIEW, true, OLD_VIEW_TEXT);
@@ -273,7 +264,6 @@ fn on_click(form: &Form, state: &State, id: u16) {
             if let Some(index) = id.checked_sub(FIRST_SECTION).map(usize::from)
                 && index < hw::PROVIDERS.len()
             {
-                // C# parity: SectionedViewForm.cs:435-438.
                 show_section(form, state, index);
                 highlight(form, state, index);
             }
@@ -431,8 +421,6 @@ fn begin_load(form: &Form, state: &State) -> u64 {
     }
     compare_buttons(form, state);
     report_actions(form, state);
-    // C# parity: SectionedViewForm.cs:506-527 (placeholders from GetAvailableSections, sidebar
-    // rebuilt, first section shown and highlighted).
     *state.sections.borrow_mut() = hw::PROVIDERS
         .iter()
         .map(|p| Section {
@@ -493,8 +481,6 @@ fn finish_load(form: &Form, state: &State, refresh: bool, result: Result<Vec<Sec
     let failure = match result {
         Ok(fresh) => {
             for section in state.sections.borrow_mut().iter_mut() {
-                // C# parity: SectionedViewForm.cs:554-567 matches titles OrdinalIgnoreCase; a
-                // missing title reads `No data available` (empty body).
                 *section = fresh
                     .iter()
                     .find(|f| report::eq_ignore_case(f.title, section.title))
@@ -588,7 +574,6 @@ fn show_pending_update_error() {
     );
 }
 
-/// C# `MessageBox.Show` without an owner uses the active window (`msgbox::active_window`).
 fn active_window() -> HWND {
     msgbox::active_window()
 }
@@ -596,7 +581,6 @@ fn active_window() -> HWND {
 /// Shows the loading state in place of the header and text well (DESIGN.md 13): the
 /// indicator turns on the form's timer, every sidebar item is faint until collected.
 fn set_loading(form: &Form, show: bool) {
-    // C# parity: SectionedViewForm.cs:606-617 (the overlay); the flow is the same.
     form.set_visible(CONTENT_TABLE, !show);
     form.set_visible(LOADING, show);
     for i in 0..hw::PROVIDERS.len() {
@@ -632,7 +616,6 @@ fn meta_state(body: &str) -> (theme::Color, Option<&'static str>) {
 // ---------------------------------------------------------------------------------------------
 
 fn show_section(form: &Form, state: &State, index: usize) {
-    // C# parity: SectionedViewForm.cs:477-487.
     let (title, content, count) = {
         let sections = state.sections.borrow();
         let Some(section) = sections.get(index) else {
@@ -685,7 +668,6 @@ fn set_mask(form: &Form, state: &State, checked: bool) {
 }
 
 fn highlight(form: &Form, state: &State, index: usize) {
-    // C# parity: SectionedViewForm.cs:461-475.
     for i in 0..hw::PROVIDERS.len() {
         form.set_active(section_id(i), i == index);
     }
@@ -697,8 +679,6 @@ fn section_id(index: usize) -> u16 {
 }
 
 fn export(form: &Form, state: &State) {
-    // C# parity: SectionedViewForm.cs:708-744. The `No data to export` branch needs zero
-    // sections, which the main window never has.
     let result = {
         let sections = state.sections.borrow();
         write_export(&sections, state.mask.get())
@@ -726,7 +706,6 @@ fn export(form: &Form, state: &State) {
 
 fn write_export(sections: &[Section], masked: bool) -> win::Result<PathBuf> {
     use std::io::Write;
-    // C# parity: FileExportService.cs:18-31 with AppDomain.BaseDirectory.
     let exe = std::env::current_exe().map_err(|e| io_error("Locate executable folder", e))?;
     let folder = exe
         .parent()
@@ -791,8 +770,8 @@ fn export_name(date: &str, time: &str, masked: bool, copy: u32) -> String {
 // Layout
 // ---------------------------------------------------------------------------------------------
 
-/// `GetSectionIcon`: lower-case `Contains`, first match wins (`SectionedViewForm.cs:443-459`);
-/// the C# emoji are icon-font glyphs (DESIGN.md 14).
+/// Matches lowercased section titles by substring; the first match wins.
+/// Returns icon-font glyphs (DESIGN.md 14).
 fn section_icon(title: &str) -> char {
     let t = title.to_lowercase();
     let any = |words: &[&str]| words.iter().any(|w| t.contains(w));
@@ -906,9 +885,6 @@ fn untitled_top(tier: &theme::SidebarTier, dpi: u32) -> i32 {
     }
 }
 
-/// C# `UpdateResponsiveLayout`, extended by the sidebar tiers (DESIGN.md 11): runs on every
-/// resize and DPI change (tree values reset there) and edits the tree only, so the kit's one
-/// layout pass per event stays one (8.8). Heights come from the last layout's footer.
 fn responsive(form: &Form, state: &State, client: Size) {
     let dpi = form.dpi();
     let s = |v: i32| dpi::scale(v, dpi);
@@ -1216,8 +1192,6 @@ fn tools_block(item_w: i32) -> Node {
 }
 
 fn content() -> Node {
-    // C# parity: SectionedViewForm.cs:140-220. The header is a card (DESIGN.md 13) with the
-    // `Copy` button at its right edge; the text well follows after a gap.
     let titles = Node::panel(vec![
         Node::leaf(
             SECTION_TITLE,
@@ -1274,10 +1248,7 @@ fn content() -> Node {
     .padding(theme::HEADER_PADDING)
     .margin(theme::HEADER_MARGIN)
     .cell(0, 0);
-    // C# parity: SectionedViewForm.cs:214 uses `BorderStyle.FixedSingle`. The kit keeps the
-    // default `Fixed3D` edge (DESIGN.md 5): the 1 px `BORDER` ring is painted over the client
-    // edge with the scroll bars inside it, like every other well. A `WS_BORDER` multiline edit
-    // draws its own light frame inside the client area and leaves the bars outside it.
+    // Keep the `Fixed3D` edge: a `WS_BORDER` multiline edit draws its frame inside the client area.
     let edit = EditSpec::new(
         theme::CONTENT_FONT,
         theme::TEXT_BOX_TEXT,
@@ -1356,7 +1327,6 @@ fn content() -> Node {
 }
 
 fn footer() -> Node {
-    // C# parity: SectionedViewForm.cs:223-233, 304-321 (ApplyStyle sets the padding last).
     // DESIGN.md 6: Refresh is the window's one primary button (the main action).
     let buttons = FOOTER_BUTTONS
         .iter()
@@ -1386,7 +1356,6 @@ fn footer() -> Node {
 }
 
 fn tree() -> Vec<Node> {
-    // C# parity: SectionedViewForm.cs:111-125, 235-245, 292-299.
     vec![
         Node::table(
             vec![
@@ -3110,7 +3079,7 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
         let active = active == form.hwnd();
         record(format!(
             "old view round trip {} ms, log {:?}, button after {:?} enabled {}, main active {}, \
-             focus on id {:?} (C#: next tab stop = first section)",
+             focus on id {:?} (expected next tab stop = first section)",
             t.elapsed().as_millis(),
             take(&log),
             form.text(OLD_VIEW),

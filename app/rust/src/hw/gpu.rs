@@ -1,4 +1,4 @@
-//! GPU identities, with NVIDIA first and the C# WMI tree for other adapters.
+//! GPU identities from NVIDIA and WMI.
 
 use crate::{
     hw::{Ctx, first_ok},
@@ -119,8 +119,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         source.set("nvidia-smi (NVSMI)");
         Ok(capture)
     };
-    // C# parity: Hardware/GpuInfo.cs:24-83. Any NVIDIA identity failure falls
-    // back to Win32_VideoController; successful fallbacks stay diagnostics-only.
     let native = first_ok(
         out,
         "NVIDIA GPUs",
@@ -152,7 +150,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             rows.into_iter()
                 .take(256)
                 .map(|row| Adapter {
-                    // C# parity: Hardware/GpuInfo.cs:100-101. Null alone becomes Unknown.
                     name: row.str("Name").unwrap_or_else(|| "Unknown".to_owned()),
                     pnp_id: row
                         .str("PNPDeviceID")
@@ -213,8 +210,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         retain_additional(out, &mut adapters, gpus);
     }
     if !adapters.is_empty() {
-        // C# parity: Hardware/GpuInfo.cs:94-95,107-114. The PNP line is still
-        // usable when the hardware map fails; its error goes to diagnostics.
         match ctx.hardware_ids() {
             Ok(map) => {
                 for adapter in &mut adapters {
@@ -263,7 +258,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             .blank()
             .text(&format!("WMI query failed: Win32_VideoController: {error}"));
     }
-    // C# parity: Hardware/GpuInfo.cs:80,124. Trim any trailing enrichment error too.
     out.trim_end();
     Ok(())
 }
@@ -334,8 +328,6 @@ fn render(
         }
     }
     for gpu in gpus {
-        // C# parity: Hardware/GpuInfo.cs:52-65. NVIDIA GPU groups are adjacent;
-        // the UUID stays the last tree leaf even when a board line follows.
         out.text(&format!("GPU {}", gpu.index))
             .text(&format!("└── {}", gpu.name));
         if let Some(suffix) = &gpu.uuid_suffix {
@@ -396,8 +388,6 @@ fn render(
                             ),
                         );
                     } else {
-                        // C# parity: Hardware/GpuInfo.cs:74-75. AD-12 changes only
-                        // the label; AD-13 changes binary values to separator-free hex.
                         if !detail_line {
                             out.blank();
                             detail_line = true;
@@ -477,7 +467,6 @@ fn render(
         if position > 0 || !gpus.is_empty() {
             out.blank();
         }
-        // C# parity: Hardware/GpuInfo.cs:103-120. WMI order, tree, and blank lines.
         out.text(&format!(
             "GPU {}",
             additional_start.saturating_add(position)
@@ -488,10 +477,8 @@ fn render(
         }
     }
     if gpus.is_empty() && adapters.is_empty() {
-        // C# parity: Hardware/GpuInfo.cs:89-92.
         out.text("No GPU detected.");
     }
-    // C# parity: Hardware/GpuInfo.cs:80,124. Both identity paths use TrimEnd.
     out.trim_end();
 }
 

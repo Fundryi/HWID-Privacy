@@ -1,7 +1,5 @@
-//! Owned by WP-10a (themed by WP-19): `MessageBox.Show` with the C# button and icon sets.
-//!
 //! The box is a kit form (`DESIGN.md` section 15): the status glyph in its status color, the
-//! wrapped text, and the buttons of the C# set. It keeps the native rules: Enter presses the
+//! wrapped text and standard buttons. Enter presses the
 //! default button, Esc presses OK (a Yes/No box has no Esc and a grayed X), Ctrl+C copies the
 //! text, the box is modal to its owner. Tests find it by `window::MESSAGE_BOX_CLASS` and its
 //! title, read the text from the hidden copy control, and press a button by posting
@@ -40,9 +38,8 @@ const ICON_ID: u16 = 0x0101;
 /// Control id of the hidden edit that serves Ctrl+C.
 const COPY_ID: u16 = 0x0102;
 
-/// The owner for a box raised after async work (DESIGN.md 8.5): C# `MessageBox.Show` without an
-/// owner uses the UI thread's active window, including a modal child. Never pass a form that a
-/// modal child disabled: the box would enable it again when it closes.
+/// After async work, use the UI thread's active window, including a modal child (DESIGN.md 8.5).
+/// Never pass a form disabled by a modal child: closing the box would re-enable the form.
 pub fn active_window() -> HWND {
     // SAFETY: Read-only query of this UI thread's active window; a null result is valid.
     let active = unsafe { GetActiveWindow() };
@@ -91,7 +88,7 @@ pub enum Answer {
     No,
 }
 
-/// Shows a modal message box owned by `owner` (pass the form window, like C# does implicitly).
+/// Shows a modal message box owned by `owner`.
 pub fn show(owner: HWND, text: &str, title: &str, buttons: Buttons, icon: Icon) -> Answer {
     match themed(owner, text, title, buttons, icon) {
         Ok(answer) => answer,

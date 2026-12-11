@@ -1,5 +1,3 @@
-//! Owned by WP-14: device removal confirmation dialog (`DeviceRemovalConfirmationForm.cs`).
-
 use super::controls::{Align, ButtonSpec, Ctl, LabelSpec};
 use super::layout::{Anchor, FlowDir, Node, Size, Track};
 use super::msgbox::{self, Buttons, Icon};
@@ -38,9 +36,7 @@ pub fn show(owner: HWND, count: usize) -> ConfirmResult {
     let shown = window::run_modal(owner, spec, tree(count), move |form, event| {
         let handled = crate::win::catch_panic(|| match event {
             Event::Resize { client, .. } => {
-                // C# parity: DeviceRemovalConfirmationForm.cs:186-191. Device pixels; the
-                // 220 and 40 are not DPI scaled. Set again on every resize because a DPI
-                // change rescales `max` from the logical values.
+                // Device pixels: the inset and minimum are not DPI scaled; set again on every resize.
                 let wrap = Size {
                     w: (client.w - theme::CONFIRM_LABEL_WRAP_INSET)
                         .max(theme::CONFIRM_LABEL_WRAP_MIN),

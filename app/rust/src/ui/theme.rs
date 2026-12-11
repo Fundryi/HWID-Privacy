@@ -1,8 +1,7 @@
 //! Owned by WP-10a (values by WP-18): every color, font, size, padding and margin of the forms.
 //!
-//! Colors and fonts are the `DESIGN.md` tokens. The C# names from `UI/Components/ThemeColors.cs`
-//! and the form constants stay as names and point at the tokens, so the code still maps to the
-//! C# forms. Sizes are logical pixels at 96 DPI; `dpi::scale` converts them. Form code uses these
+//! Colors and fonts use the `DESIGN.md` tokens. Sizes are logical pixels at 96 DPI; `dpi::scale`
+//! converts them. Form code uses these
 //! names, never literals.
 
 use super::layout::{Pad, Size};
@@ -105,97 +104,58 @@ pub const PRIMARY_PRESSED: Color = Color::hex(0xD4D4D8);
 pub const TEXT_WELL: Color = Color::hex(0x0C0C0E);
 
 // ---------------------------------------------------------------------------------------------
-// ThemeColors.cs (1:1, same order), pointed at the tokens
+// Semantic color names
 // ---------------------------------------------------------------------------------------------
 
-/// `ThemeColors.MainBackground`.
 pub const MAIN_BACKGROUND: Color = BG;
-/// `ThemeColors.SecondaryBackground`.
 pub const SECONDARY_BACKGROUND: Color = CARD;
-/// `ThemeColors.ContentBackground` (section header panel).
 pub const CONTENT_BACKGROUND: Color = CARD;
-/// `ThemeColors.SurfaceBackground` (content area around the header and text).
 pub const SURFACE_BACKGROUND: Color = BG;
-/// `ThemeColors.BorderSubtle`.
 pub const BORDER_SUBTLE: Color = BORDER;
-/// `ThemeColors.SidebarBackground`.
 pub const SIDEBAR_BACKGROUND: Color = BG;
-/// `ThemeColors.SidebarItemBackground` (a sidebar item has no fill at rest).
 pub const SIDEBAR_ITEM_BACKGROUND: Color = BG;
-/// `ThemeColors.SidebarItemHover`.
 pub const SIDEBAR_ITEM_HOVER: Color = HOVER;
-/// `ThemeColors.SidebarItemActive`.
 pub const SIDEBAR_ITEM_ACTIVE: Color = HOVER;
-/// `ThemeColors.SidebarItemText`.
 pub const SIDEBAR_ITEM_TEXT: Color = SECONDARY;
-/// `ThemeColors.SidebarItemActiveText`.
 pub const SIDEBAR_ITEM_ACTIVE_TEXT: Color = TEXT;
-/// `ThemeColors.SidebarHeaderText`.
 pub const SIDEBAR_HEADER_TEXT: Color = TEXT;
-/// `ThemeColors.MutedText`.
 pub const MUTED_TEXT: Color = FAINT;
-/// `ThemeColors.SuccessText`.
 pub const SUCCESS_TEXT: Color = SUCCESS;
-/// `ThemeColors.ButtonBackground` (outline button at rest).
 pub const BUTTON_BACKGROUND: Color = CARD;
-/// `ThemeColors.ButtonHover`.
 pub const BUTTON_HOVER: Color = HOVER;
-/// `ThemeColors.ButtonBorder`.
 pub const BUTTON_BORDER: Color = BORDER;
-/// `ThemeColors.PrimaryButton` (white fill).
 pub const PRIMARY_BUTTON: Color = TEXT;
-/// `ThemeColors.PrimaryButtonHover`.
 pub const PRIMARY_BUTTON_HOVER: Color = PRIMARY_HOVER;
-/// `ThemeColors.PrimaryButtonPressed`.
 pub const PRIMARY_BUTTON_PRESSED: Color = PRIMARY_PRESSED;
-/// `ThemeColors.DisabledButton` (disabled primary fill).
 pub const DISABLED_BUTTON: Color = BORDER;
-/// `ThemeColors.DisabledText`.
 pub const DISABLED_TEXT: Color = FAINT;
-/// `ThemeColors.DangerButton`: the destructive button is an outline button whose text is this.
 pub const DANGER_BUTTON: Color = DANGER;
-/// `ThemeColors.DangerButtonHover` (same hover fill as every outline button).
 pub const DANGER_BUTTON_HOVER: Color = HOVER;
-/// `ThemeColors.PrimaryText`.
 pub const PRIMARY_TEXT: Color = TEXT;
-/// `ThemeColors.SecondaryText`.
 pub const SECONDARY_TEXT: Color = SECONDARY;
-/// `ThemeColors.TextBoxBackground` (hardware sections, whitelist list).
 pub const TEXT_BOX_BACKGROUND: Color = CARD;
-/// `ThemeColors.TextBoxText`.
 pub const TEXT_BOX_TEXT: Color = TEXT;
-/// `ThemeColors.ButtonPanelBackground`.
 pub const BUTTON_PANEL_BACKGROUND: Color = BG;
-/// `ThemeColors.LoadingLabelBackground` (defined in C#, never applied).
 pub const LOADING_LABEL_BACKGROUND: Color = CARD;
-/// `ThemeColors.LoadingLabelText` (status: loading).
 pub const LOADING_LABEL_TEXT: Color = INFO;
 
 // ---------------------------------------------------------------------------------------------
-// Colors used outside ThemeColors.cs
+// Additional form colors
 // ---------------------------------------------------------------------------------------------
 
-/// Confirm dialog back color (`DeviceRemovalConfirmationForm.cs:44`).
 pub const CONFIRM_BACKGROUND: Color = BG;
 /// Confirm dialog message text (`Color.White`).
 pub const CONFIRM_MESSAGE_TEXT: Color = TEXT;
 /// Confirm dialog warning text (`Color.Orange`; status: warning).
 pub const CONFIRM_WARNING_TEXT: Color = WARNING;
-/// Old View window back color (`SectionedViewForm.cs:841`).
 pub const OLD_VIEW_BACKGROUND: Color = BG;
-/// Old View text box back color (`SectionedViewForm.cs:851`; raw-report text well).
 pub const OLD_VIEW_TEXT_BACKGROUND: Color = TEXT_WELL;
-/// Old View text box text color (`SectionedViewForm.cs:852`).
 pub const OLD_VIEW_TEXT: Color = TEXT;
 /// Device Cleaning and Log Cleaning output back color (log text well).
 pub const CLEANER_OUTPUT_BACKGROUND: Color = TEXT_WELL;
-/// Update window back color (`SystemColors.Control` in C#).
 pub const UPDATE_BACKGROUND: Color = BG;
-/// Update window label text (`SystemColors.ControlText` in C#).
 pub const UPDATE_TEXT: Color = TEXT;
-/// Whitelist list selected item back color (`SystemColors.Highlight` in C#).
 pub const LIST_SELECTED_BACKGROUND: Color = BORDER_STRONG;
-/// Whitelist list selected item text color (`SystemColors.HighlightText` in C#).
 pub const LIST_SELECTED_TEXT: Color = TEXT;
 /// Progress bar track.
 pub const PROGRESS_TRACK: Color = HOVER;
@@ -257,9 +217,7 @@ pub const TITLE_FONT: FontSpec = FontSpec::new(UI_FACE, px(15.0), SEMIBOLD);
 /// 18 px 600: window titles inside content.
 pub const HEADING_FONT: FontSpec = FontSpec::new(UI_FACE, px(18.0), SEMIBOLD);
 
-/// WinForms `Control.DefaultFont` for controls without an explicit font (body).
 pub const DEFAULT_FONT: FontSpec = BODY_FONT;
-/// Main window section title label (`Segoe UI Semibold` 12.5 in C#).
 pub const SECTION_TITLE_FONT: FontSpec = HEADING_FONT;
 /// Main window `Section {i} of {n}` label.
 pub const SECTION_META_FONT: FontSpec = CAPTION_FONT;
@@ -267,11 +225,9 @@ pub const SECTION_META_FONT: FontSpec = CAPTION_FONT;
 pub const CONTENT_FONT: FontSpec = FontSpec::new(DATA_FACE, 10.0, REGULAR);
 /// Main window loading overlay label.
 pub const LOADING_FONT: FontSpec = BODY_FONT;
-/// Sidebar `Hardware Sections` title (`Segoe UI Semibold` 13 in C#).
 pub const SIDEBAR_TITLE_FONT: FontSpec = TITLE_FONT;
 /// Sidebar `{n} sections` subtitle.
 pub const SIDEBAR_SUBTITLE_FONT: FontSpec = SMALL_FONT;
-/// Sidebar section buttons (`Segoe UI` 9.75 = 13 px in C#).
 pub const SECTION_BUTTON_FONT: FontSpec = BODY_FONT;
 /// Device Cleaning and Log Cleaning output boxes (data).
 pub const CLEANER_OUTPUT_FONT: FontSpec = FontSpec::new(DATA_FACE, 9.75, REGULAR);
@@ -281,13 +237,11 @@ pub const WHITELIST_HEADER_FONT: FontSpec = BODY_FONT;
 pub const WHITELIST_LIST_FONT: FontSpec = FontSpec::new(DATA_FACE, 9.75, REGULAR);
 /// Confirm dialog message label.
 pub const CONFIRM_MESSAGE_FONT: FontSpec = BODY_FONT;
-/// Confirm dialog warning label (`Segoe UI` 8.5 italic in C#; the type scale has no italic).
 pub const CONFIRM_WARNING_FONT: FontSpec = SMALL_FONT;
 /// Old View text box (data).
 pub const OLD_VIEW_FONT: FontSpec = FontSpec::new(DATA_FACE, 9.0, REGULAR);
 /// Update window step label (the window's heading).
 pub const UPDATE_LABEL_FONT: FontSpec = TITLE_FONT;
-/// Update window status line (`Segoe UI` 8 in C#).
 pub const UPDATE_DETAIL_FONT: FontSpec = SMALL_FONT;
 /// Main window loading title.
 pub const LOADING_TITLE_FONT: FontSpec = TITLE_FONT;
@@ -388,10 +342,6 @@ pub mod glyph {
     pub const STATUS_QUESTION: char = '\u{F142}';
 }
 
-// ---------------------------------------------------------------------------------------------
-// WinForms framework defaults (used when C# does not set a value)
-// ---------------------------------------------------------------------------------------------
-
 /// `Control.DefaultMargin` (3 on every side).
 pub const DEFAULT_MARGIN: Pad = all(3);
 /// `Label.DefaultMargin` (3, 0, 3, 0).
@@ -410,9 +360,7 @@ pub const TEXT_BOX_DEFAULT_SIZE: Size = size(100, 23);
 pub const LIST_BOX_DEFAULT_SIZE: Size = size(120, 96);
 /// `ProgressBar` default size.
 pub const PROGRESS_BAR_DEFAULT_SIZE: Size = size(100, 23);
-/// `ListBox` item start position and border height (`ListBox.cs:100-105`).
 pub const LIST_ITEM_START: i32 = 1;
-/// `ListBox` per-side item border height (`ListBox.cs:105`).
 pub const LIST_ITEM_BORDER: i32 = 1;
 /// `CheckedListBox` check glyph size at 96 DPI.
 pub const CHECK_GLYPH: i32 = 13;
@@ -422,16 +370,16 @@ pub const CHECK_MARK_PX: i32 = 10;
 pub const SCROLL_LINE: i32 = 5;
 
 // ---------------------------------------------------------------------------------------------
-// Shared button style (Buttons.cs, CreateModernButton, CreateActionButton)
+// Shared button style
 // ---------------------------------------------------------------------------------------------
 
-/// `Buttons.ApplyStyle` padding (overrides every constructor padding).
+/// Shared button padding (overrides every constructor padding).
 pub const SHARED_BUTTON_PADDING: Pad = pad(10, 5, 10, 5);
 /// `FlatAppearance.BorderSize = 1` (kept in the preferred-size math of every button).
 pub const BUTTON_BORDER_SIZE: i32 = 1;
 
 // ---------------------------------------------------------------------------------------------
-// Main window (SectionedViewForm.cs)
+// Main window
 // ---------------------------------------------------------------------------------------------
 
 /// `DefaultWindowWidth` x `DefaultWindowHeight` (client).
@@ -681,16 +629,15 @@ pub const SPINNER_MARGIN: Pad = pad(0, 0, 0, 16);
 pub const LOADING_TITLE_MARGIN: Pad = pad(0, 0, 0, 4);
 
 // ---------------------------------------------------------------------------------------------
-// Old View (inline form in SectionedViewForm.cs:836-858)
+// Old View
 // ---------------------------------------------------------------------------------------------
 
 /// Old View outer size.
 pub const OLD_VIEW_SIZE: Size = size(1000, 700);
-/// Old View minimum outer size (C# has none).
 pub const OLD_VIEW_MIN_SIZE: Size = size(640, 400);
 
 // ---------------------------------------------------------------------------------------------
-// Device Cleaning (CleanDevicesForm.cs)
+// Device Cleaning
 // ---------------------------------------------------------------------------------------------
 
 /// `DefaultWidth` x `DefaultHeight` (client).
@@ -710,7 +657,7 @@ pub const ACTION_BUTTON_MIN: Size = size(148, 34);
 pub const ACTION_BUTTON_MARGIN: Pad = pad(0, 0, 8, 0);
 
 // ---------------------------------------------------------------------------------------------
-// Log Cleaning (CleanLogsForm.cs)
+// Log Cleaning
 // ---------------------------------------------------------------------------------------------
 
 /// `DefaultWidth` x `DefaultHeight` (client).
@@ -719,7 +666,7 @@ pub const CLEAN_LOGS_CLIENT_SIZE: Size = size(760, 460);
 pub const CLEAN_LOGS_MIN_SIZE: Size = size(620, 380);
 
 // ---------------------------------------------------------------------------------------------
-// Whitelist (WhitelistDevicesForm.cs)
+// Whitelist
 // ---------------------------------------------------------------------------------------------
 
 /// `DefaultWidth` x `DefaultHeight` (client).
@@ -730,7 +677,7 @@ pub const WHITELIST_MIN_SIZE: Size = size(720, 520);
 pub const WHITELIST_HEADER_MARGIN: Pad = pad(12, 12, 12, 0);
 
 // ---------------------------------------------------------------------------------------------
-// Confirm Device Removal (DeviceRemovalConfirmationForm.cs)
+// Confirm Device Removal
 // ---------------------------------------------------------------------------------------------
 
 /// `DialogWidth` x `DialogHeight` (client).
@@ -757,7 +704,7 @@ pub const CONFIRM_LABEL_WRAP_MIN: i32 = 220;
 pub const CONFIRM_LABEL_WRAP_INSET: i32 = 40;
 
 // ---------------------------------------------------------------------------------------------
-// Update progress (inline form in AutoUpdateService.cs:148-182)
+// Update progress
 // ---------------------------------------------------------------------------------------------
 
 /// Update window outer size.

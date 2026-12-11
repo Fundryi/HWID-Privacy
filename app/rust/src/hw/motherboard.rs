@@ -3,7 +3,7 @@
 use crate::{hw::Ctx, report::Out, win};
 use win::{firmware::Smbios, wmi};
 
-/// Collects MOTHERBOARD in the C# field order, preferring direct SMBIOS data.
+/// Collects MOTHERBOARD, preferring direct SMBIOS data.
 pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     let mut firmware_error = None;
     if let Some(smbios) = ctx.smbios() {
@@ -15,7 +15,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         firmware_error = Some(error);
     }
 
-    // C# parity: MotherboardInfo.cs:43-51. No Version, Source or separators in WMI output.
     let rows = wmi::query(
         wmi::Namespace::Cimv2,
         "SELECT Manufacturer, Product, Model, SKU, SerialNumber FROM Win32_BaseBoard",
@@ -42,7 +41,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
 
 fn write_smbios(smbios: &Smbios, out: &mut Out) -> bool {
     let mut fields = [""; 6];
-    // C# parity: FirmwareTable.cs:127-132,239-244. Later records overwrite only present fields.
     for board in smbios.structures.iter().filter(|record| record.kind == 2) {
         for (field, offset) in fields.iter_mut().zip([4, 5, 6, 7, 8, 0x0a]) {
             if let Some(index) = board.byte(offset) {
@@ -50,7 +48,6 @@ fn write_smbios(smbios: &Smbios, out: &mut Out) -> bool {
             }
         }
     }
-    // C# parity: MotherboardInfo.cs:25-39. An empty manufacturer selects WMI, even with a serial.
     if fields[0].is_empty() {
         return false;
     }

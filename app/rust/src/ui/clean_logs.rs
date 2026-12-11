@@ -49,7 +49,6 @@ impl Drop for State {
 
 /// Shows the modal event log cleaning window.
 pub fn show(owner: HWND) {
-    // C# parity: CleanLogsForm.cs:154-166 (check before starting the cleaner).
     if !win::security::is_admin() {
         msgbox::show(
             owner,
@@ -73,7 +72,6 @@ pub fn show(owner: HWND) {
 }
 
 fn spec() -> FormSpec {
-    // C# parity: CleanLogsForm.cs:13-16,79-89 (MinimumSize is an outer size).
     let mut spec = FormSpec::new(
         "Log Cleaning",
         WindowSize::Client(theme::CLEAN_LOGS_CLIENT_SIZE),
@@ -87,7 +85,6 @@ fn spec() -> FormSpec {
 }
 
 fn layout() -> Vec<Node> {
-    // C# parity: CleanLogsForm.cs:91-149 (native read-only EDIT, Fill panels and table).
     let output = Node::leaf(
         OUTPUT,
         Ctl::Edit(EditSpec::new(
@@ -103,7 +100,6 @@ fn layout() -> Vec<Node> {
         .padding(theme::CLEANER_WELL_PADDING)
         .back(theme::MAIN_BACKGROUND)
         .cell(0, 0);
-    // C# parity: CleanLogsForm.cs:104-115; Buttons.cs:30 overrides the constructor padding.
     // DESIGN.md 6: the only button, so it is the primary one.
     let close = Node::leaf(CLOSE, Ctl::Button(ButtonSpec::primary("Close")))
         .auto_size()
@@ -133,7 +129,6 @@ fn drain(form: &Form, lines: &Lines) {
     let batch = std::mem::take(&mut *lines.lock().unwrap_or_else(|poison| poison.into_inner()));
     if !batch.is_empty() {
         let chunks: Vec<&str> = batch.iter().map(String::as_str).collect();
-        // C# parity: CleanLogsForm.cs:43-45 (append CRLF and follow the caret).
         form.edit_append_batch(OUTPUT, &chunks);
     }
 }
@@ -175,7 +170,6 @@ fn button_text(form: &Form, text: &str) {
 fn finish(form: &Form, state: &State, outcome: CleanOutcome) {
     drain(form, &state.lines);
     let failed = matches!(outcome, CleanOutcome::Failed(_));
-    // C# parity: CleanLogsForm.cs:185-210 (including blank lines).
     match outcome {
         CleanOutcome::Done => form.edit_append_batch(
             OUTPUT,
@@ -222,7 +216,6 @@ fn request_close(form: &Form, state: &State) -> bool {
     if state.closing_since.get().is_some() {
         return false;
     }
-    // C# parity: CleanLogsForm.cs:218-260 (the button and X use the same question).
     if msgbox::show(
         form.hwnd(),
         STOP_TEXT,
@@ -273,7 +266,6 @@ fn run(owner: HWND, cleaner: Cleaner) -> win::Result<()> {
 fn handle(form: &Form, state: &State, event: Event, cleaner: Cleaner) -> bool {
     match event {
         Event::Created => {
-            // C# parity: CleanLogsForm.cs:169-183 (auto-start, enabled stop button, opening lines).
             state.running.set(true);
             update_button(form, state);
             form.edit_set_text(OUTPUT, "");
@@ -304,7 +296,6 @@ fn handle(form: &Form, state: &State, event: Event, cleaner: Cleaner) -> bool {
                                 .push(format!("{line}\r\n"));
                         };
                         let outcome = cleaner(cancel, &status);
-                        // C# parity: SystemCleaningService.cs:40-43 (facade error before form error).
                         if let CleanOutcome::Failed(error) = &outcome {
                             status(&format!("Error in Cleaning Process: {error}"));
                         }

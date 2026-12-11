@@ -18,8 +18,6 @@ The owner `scripts/release.ps1` requires clean `main`, refreshes Cargo's version
 
 ## Source layout and contracts
 
-Rust comments marked `C# parity` record historical formatting and behavior decisions. Their C# filenames and line numbers refer to the [pre-retirement source snapshot](https://github.com/Fundryi/HWID-Privacy/tree/3768ddc9c21c9e64f8ada067d8466c7e9f7460e3/app/src), not files needed to build or test Rust. Fabricated compatibility fixtures remain active.
-
 | Path under `app/rust/src/` | Responsibility |
 |---|---|
 | `main.rs` | GUI entrypoint and read-only CLI modes |
@@ -54,7 +52,7 @@ Debug builds guard destructive operations unless `HWID_ALLOW_DESTRUCTIVE=1` is s
 
 `update.rs` uses the unchanged channel `https://github.com/Fundryi/HWID-Privacy/raw/main/HWIDChecker.exe` through `win/http.rs`. It compares SHA-256 of the download and running exe, independent of version ordering. It retains the checked bytes, validates size/hash and x64 PE before installation, renames the running image to a unique sibling, creates the replacement, and starts it before exiting. Write/restart errors attempt rollback; startup removes old siblings. See [auto-update.md](auto-update.md).
 
-Deployed C# clients use the same URL and hash comparison. Their historical download/copy/restart protocol and the retained `csharp-last` fallback are documented in [auto-update.md](auto-update.md). The root `HWIDChecker.exe` path and name are part of that installed-client contract and must never change.
+Installed legacy clients use the same URL and hash comparison. See [auto-update.md](auto-update.md) for their replacement protocol and the archived fallback release. The root `HWIDChecker.exe` path and name are part of the installed-client contract and must never change.
 
 ## Editing routes
 

@@ -21,7 +21,6 @@ pub fn open_device(path: &str, access: u32) -> Result<OwnedHandle> {
         ));
     }
     let path = wide::to_wide(path);
-    // C# parity: Services/Win32/StorageDeviceIdQuery.cs:204
     // SAFETY: The terminated device path is live; no security/template pointers are supplied.
     let handle = unsafe {
         CreateFileW(
@@ -84,7 +83,6 @@ fn retry_output(
             .try_reserve_exact(capacity)
             .map_err(|e| Error::msg("DeviceIoControl", format!("output allocation: {e}")))?;
         output.resize(capacity, 0);
-        // C# parity: Services/Win32/StorageDeviceIdQuery.cs:230
         let returned = match call(&mut output) {
             Err(error)
                 if (error.code == ERROR_INSUFFICIENT_BUFFER.0
@@ -98,12 +96,10 @@ fn retry_output(
             Ok(0) => return Err(Error::msg("DeviceIoControl", "No data returned")),
             Ok(returned) => returned,
         };
-        // C# parity: Services/Win32/StorageDeviceIdQuery.cs:263
         if returned >= capacity && attempt < MAX_ATTEMPTS - 1 {
             capacity *= 2;
             continue;
         }
-        // C# parity: Services/Win32/StorageDeviceIdQuery.cs:269
         output.truncate(returned.min(capacity));
         return Ok(output);
     }

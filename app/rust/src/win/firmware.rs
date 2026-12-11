@@ -58,7 +58,6 @@ pub fn parse_smbios(raw: &[u8]) -> Result<Smbios> {
     let end = 8_usize
         .checked_add(length)
         .ok_or_else(|| Error::msg("SMBIOS parse", "table length overflow"))?;
-    // C# parity: app/src/Services/Win32/FirmwareTable.cs:69-71
     if length == 0 || end > raw.len() {
         return Err(Error::msg("SMBIOS parse", "invalid SMBIOS table length"));
     }
@@ -78,7 +77,6 @@ pub fn parse_smbios(raw: &[u8]) -> Result<Smbios> {
             break;
         };
         let length = header[1] as usize;
-        // C# parity: app/src/Services/Win32/FirmwareTable.cs:115-117
         // Preserve complete earlier structures when the final formatted area is truncated.
         if length < 4 || length > table.len() - offset {
             record(Error::msg(
@@ -87,7 +85,6 @@ pub fn parse_smbios(raw: &[u8]) -> Result<Smbios> {
             ));
             break;
         }
-        // C# parity: app/src/Services/Win32/FirmwareTable.cs:136-137
         if header[0] == 127 {
             break;
         }
@@ -100,8 +97,7 @@ pub fn parse_smbios(raw: &[u8]) -> Result<Smbios> {
             .split(|byte| *byte == 0)
             .filter(|string| !string.is_empty())
             .map(|string| {
-                // C# parity: app/src/Services/Win32/FirmwareTable.cs:173
-                // .NET ASCII decoding replaces each non-ASCII byte with '?'.
+                // Decode each non-ASCII byte as '?'.
                 string
                     .iter()
                     .map(|byte| {
@@ -120,7 +116,6 @@ pub fn parse_smbios(raw: &[u8]) -> Result<Smbios> {
             formatted: table[offset..formatted_end].to_vec(),
             strings,
         });
-        // C# parity: app/src/Services/Win32/FirmwareTable.cs:166-181
         // An unterminated final string table still contributes its available strings.
         match terminator {
             Some(end) => offset = formatted_end + end + 2,
@@ -137,14 +132,12 @@ pub fn parse_smbios(raw: &[u8]) -> Result<Smbios> {
 }
 /// Reads and parses the RSMB table.
 pub fn smbios() -> Result<Smbios> {
-    // C# parity: app/src/Services/Win32/FirmwareTable.cs:13
     parse_smbios(&raw_table(0x5253_4D42, 0)?)
 }
 
 impl Structure {
     /// Reads a one-based SMBIOS string index; zero or missing returns an empty string.
     pub fn string(&self, idx: u8) -> &str {
-        // C# parity: app/src/Services/Win32/FirmwareTable.cs:184-189
         idx.checked_sub(1)
             .and_then(|index| self.strings.get(index as usize))
             .map_or("", String::as_str)
@@ -1004,7 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn ascii_replacement_and_unterminated_last_strings_match_csharp() -> Result<()> {
+    fn ascii_replacement_and_unterminated_last_strings_are_supported() -> Result<()> {
         let raw = [0, 3, 2, 0, 8, 0, 0, 0, 1, 5, 0, 1, 1, b'A', 0xE9, b'Z'];
         let parsed = parse_smbios(&raw)?;
         assert_eq!(parsed.structures.len(), 1);

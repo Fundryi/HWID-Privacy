@@ -1,10 +1,10 @@
-//! Owned by WP-10a: native controls with WinForms look and behavior.
+//! Native controls for the window kit.
 //!
 //! Button (owner-drawn BUTTON, `DESIGN.md` section 6), label (painted STATIC), read-only
 //! multiline EDIT, checked list (owner-drawn LISTBOX), progress bar. Each control keeps its own
 //! state in its subclass; containers reflect `WM_DRAWITEM`, `WM_CTLCOLOR*`, `WM_COMMAND`, and
 //! `WM_VKEYTOITEM` back to it through [`reflect`]. Text goes through GDI `DrawTextExW` with the
-//! flags and margins of WinForms `TextRenderer`, so text positions match the C# app; shapes are
+//! flags and margins of `TextRenderer`; shapes are
 //! drawn with tiny-skia into a DIB.
 //!
 //! Portions ported from dotnet/winforms `ButtonBase.cs`, `Button.cs`,
@@ -102,7 +102,7 @@ const SUBCLASS_ID: usize = 0x4857_4944; // "HWID"
 const STATE_PROP: PCWSTR = w!("HWIDChecker.Ctl");
 const UNBOUNDED: i32 = i32::MAX;
 const BST_PUSHED: isize = 0x0004;
-/// `ButtonBaseAdapter.LayoutOptions.TextImageInset` (not DPI scaled in WinForms).
+/// The text/image inset is a fixed device-pixel value; do not DPI-scale it.
 const TEXT_IMAGE_INSET: i32 = 2;
 
 // ---------------------------------------------------------------------------------------------
@@ -120,20 +120,20 @@ pub enum Align {
     MiddleRight,
 }
 
-/// The button kinds of `DESIGN.md` section 6 (`Buttons.ButtonVariant` in C#).
+/// The button kinds of `DESIGN.md` section 6.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ButtonKind {
     /// White fill, dark text, no border: the one main action of a window.
     Primary,
-    /// `CARD` fill with a 1 px `BORDER` (every other button; C# `Secondary`).
+    /// `CARD` fill with a 1 px `BORDER`.
     Outline,
-    /// An outline button with `DANGER` text (C# `Danger` fill is not used).
+    /// An outline button with `DANGER` text.
     Destructive,
     /// No fill at rest, `HOVER` fill when hovered or active (the main window sections).
     Sidebar,
 }
 
-/// An owner-drawn button (`FlatStyle.Flat` in C#; the look comes from `kind`).
+/// An owner-drawn button whose appearance comes from `kind`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ButtonSpec {
     pub text: String,
@@ -149,7 +149,7 @@ pub struct ButtonSpec {
     pub toggle: bool,
     /// Draws only the icon; text remains the accessible name.
     pub icon_only: bool,
-    /// One centered, clipped line using the node padding without the WinForms image inset.
+    /// One centered, clipped line using node padding without an image inset.
     pub single_line: bool,
     pub(crate) compare_chip: Option<Option<(Color, bool)>>,
 }
@@ -187,12 +187,12 @@ impl ButtonSpec {
         self
     }
 
-    /// The window's main action (`Buttons.ApplyStyle(button, ButtonVariant.Primary)`).
+    /// The window's main action.
     pub fn primary(text: &str) -> Self {
         Self::new(text, ButtonKind::Primary)
     }
 
-    /// Any other action (`Buttons.ApplyStyle(button, ButtonVariant.Secondary)`).
+    /// Any other action.
     pub fn outline(text: &str) -> Self {
         Self::new(text, ButtonKind::Outline)
     }
@@ -212,7 +212,7 @@ impl ButtonSpec {
     }
 }
 
-/// A WinForms `Label` (transparent back, `UseMnemonic` text drawn without prefix processing).
+/// A transparent label that draws mnemonic text without prefix processing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LabelSpec {
     /// Text (data text: `&` is shown as is).
@@ -239,8 +239,7 @@ pub(crate) enum CompareLabel {
 }
 
 impl LabelSpec {
-    /// A `MiddleLeft` label without ellipsis. (C# `TopLeft` labels are all `AutoSize`, where the
-    /// alignment does not move the text, so `MiddleLeft` covers them too.)
+    /// A `MiddleLeft` label without ellipsis.
     pub fn new(text: &str, font: FontSpec, fore: Color) -> Self {
         Self {
             text: text.to_owned(),
@@ -281,7 +280,7 @@ pub struct EditSpec {
     pub fore: Color,
     /// `BackColor`.
     pub back: Color,
-    /// `WordWrap` (true hides the horizontal scroll bar, like WinForms).
+    /// `WordWrap` (true hides the horizontal scroll bar).
     pub word_wrap: bool,
     /// Editable single-line input instead of a read-only data well.
     pub single_line: bool,
@@ -342,9 +341,9 @@ pub struct ListSpec {
     pub fore: Color,
     /// List back color.
     pub back: Color,
-    /// Selected item back color (WinForms: `SystemColors.Highlight`).
+    /// Selected item background color.
     pub selected_back: Color,
-    /// Selected item text color (WinForms: `SystemColors.HighlightText`).
+    /// Selected item text color.
     pub selected_fore: Color,
 }
 
@@ -393,7 +392,7 @@ impl Ctl {
         }
     }
 
-    /// WinForms default margin and size of this control kind.
+    /// Default margin and size for this control kind.
     pub(crate) fn defaults(&self) -> (Pad, Size) {
         match self {
             Ctl::Button(_) => (theme::DEFAULT_MARGIN, theme::BUTTON_DEFAULT_SIZE),
@@ -467,7 +466,7 @@ impl Drop for Brush {
     }
 }
 
-/// The screen DC, released on drop (WinForms measures text on it too).
+/// The screen DC, released on drop.
 struct ScreenDc(HDC);
 
 impl ScreenDc {
@@ -862,7 +861,7 @@ fn draw_text(
     }
 }
 
-/// Draws one icon-font glyph centered in `bounds` (no WinForms overhang margins).
+/// Draws one icon-font glyph centered in `bounds`, without overhang margins.
 fn draw_glyph(hdc: HDC, glyph: char, font: HFONT, bounds: Rect, color: Color) {
     let mut buf: Vec<u16> = glyph.to_string().encode_utf16().collect();
     let _sel = Select::new(hdc, font);
@@ -1092,7 +1091,7 @@ pub(crate) fn focused_ring(hwnd: HWND) -> Option<RECT> {
 struct ButtonData {
     spec: RefCell<ButtonSpec>,
     hover: Cell<bool>,
-    /// Sidebar item of the shown section (C# finds it by its `BackColor`).
+    /// Sidebar item of the shown section.
     active: Cell<bool>,
     /// Sidebar item whose section is not collected yet (`FAINT` text while loading).
     pending: Cell<bool>,
@@ -1597,13 +1596,12 @@ impl CtlState {
                 Some(r)
             }
             (Data::Edit(_), WM_GETDLGCODE) => {
-                // C# parity: a multiline TextBox with AcceptsTab/AcceptsReturn false lets Tab,
-                // Enter, and Esc go to the form.
+                // Pass Tab, Enter, and Esc to the form; the read-only multiline edit must not
+                // consume them.
                 let r = def(hwnd, msg, wparam, lparam);
                 Some(LRESULT(r.0 & !(DLGC_WANTALLKEYS as isize)))
             }
             (Data::Edit(_), WM_KEYDOWN) if wparam.0 == usize::from(b'A') && ctrl_down() => {
-                // C# parity: TextBox handles Ctrl+A as select all.
                 send(hwnd, EM_SETSEL, 0, -1);
                 Some(LRESULT(0))
             }
@@ -1683,7 +1681,6 @@ impl CtlState {
                 None
             }
             (Data::List(_), WM_CHAR) if wparam.0 == usize::from(b' ') => {
-                // C# parity: CheckedListBox.OnKeyPress toggles the selected item on Space.
                 if let Some((index, checked)) = self.list_sel_change() {
                     self.notify(CtlEvent::ItemCheck(index, checked));
                 }
@@ -1709,8 +1706,7 @@ impl CtlState {
 
     // -- button ----------------------------------------------------------------------------
 
-    /// Paints the button for its kind and state (`DESIGN.md` section 6); the text layout keeps
-    /// the WinForms `ButtonFlatAdapter` math so the C# positions hold.
+    /// Paints the button for its kind and state (`DESIGN.md` section 6).
     fn paint_button(&self, b: &ButtonData, hdc: HDC, area: Rect) {
         let spec = b.spec.borrow();
         let enabled = self.enabled();
@@ -1823,8 +1819,6 @@ impl CtlState {
                 );
             }
             // Text layout: Client = client - Padding; Face = Client - border; Field = Face - 2.
-            // A sidebar item has no border and no WinForms image inset: its padding is the
-            // whole inset, so the caption gets the full width (DESIGN.md 11.3).
             let pad = self.padding.get();
             let inset = if spec.kind == ButtonKind::Sidebar || spec.single_line {
                 0
@@ -1844,7 +1838,7 @@ impl CtlState {
                 return;
             }
             // Sidebar items are one line with an end ellipsis (DESIGN.md 8.7, 11.3); other
-            // buttons keep the WinForms word break.
+            // buttons retain word wrapping.
             let flags = DT_NOPREFIX
                 | if spec.kind == ButtonKind::Sidebar {
                     align_flags(spec.align) | DT_SINGLELINE | DT_END_ELLIPSIS
@@ -1932,7 +1926,7 @@ impl CtlState {
         if spec.ellipsis {
             flags |= DT_END_ELLIPSIS;
         }
-        // C# parity: Label.CreateTextFormatFlags drops WordBreak when the text fits one line.
+        // Drop `DT_WORDBREAK` when the label fits on one line to avoid changing its layout.
         let one_line = measure_text(
             hdc,
             &spec.text,
@@ -2483,8 +2477,8 @@ impl CtlState {
             (Data::Label(_), WM_CTLCOLORSTATIC) => Some((LRESULT(0), None)),
             (Data::Button(_), WM_COMMAND_ID) => {
                 let code = (wparam.0 >> 16) as u32;
-                // C# parity: WinForms raises Click on every mouse up, so the BN_DBLCLK of an
-                // owner-drawn button is a click too (two fast clicks = two clicks).
+                // Treat `BN_DBLCLK` as a second click for owner-drawn buttons; it arrives instead of the
+                // second `BN_CLICKED`.
                 if code == BN_CLICKED || code == BN_DBLCLK {
                     Some((LRESULT(0), Some(CtlEvent::Click)))
                 } else {
@@ -3447,7 +3441,7 @@ pub fn text(hwnd: HWND) -> String {
 }
 
 /// `Control.Enabled = value`. Focus is never lost: disabling the focused control first moves
-/// the focus to the next tab stop, like WinForms `SelectNextIfFocused` (DESIGN.md 8.2).
+/// the focus to the next tab stop (DESIGN.md 8.2).
 pub fn set_enabled(hwnd: HWND, enabled: bool) {
     // SAFETY: Focus, tab-order, and enable-state calls on windows of this thread.
     unsafe {

@@ -74,7 +74,6 @@ impl DevInfoSet {
     /// Removes copied device data belonging to this live snapshot after the caller's guard.
     pub fn remove_device(&self, data: &SP_DEVINFO_DATA) -> Result<()> {
         // The cleaner must invoke this only through clean::destructive after its presence check.
-        // C# parity: app/src/Services/DeviceCleaningService.cs:171-175
         let mut data = *data;
         // SAFETY: self owns the live set; the SDK validates the copied device data against it.
         if unsafe { SetupDiRemoveDevice(self.handle, &mut data) }.as_bool() {
@@ -229,8 +228,7 @@ impl Device<'_> {
         bytes.resize(capacity, 0);
         let mut kind = 0;
         let mut required_size = 0;
-        // C# parity: app/src/Services/DeviceCleaningService.cs:59-65
-        // This one-call boundary deliberately does not resize a legacy 1024-byte read.
+        // Keep property reads single-call; do not resize the 1024-byte buffer used for device classification.
         // SAFETY: The device retains the live set and bytes has exactly capacity (checked as u32).
         unsafe {
             SetupDiGetDeviceRegistryPropertyW(
@@ -277,18 +275,15 @@ pub fn hardware_id_map() -> Result<HashMap<String, String>> {
     let set = DevInfoSet::enum_present_all()?;
     let mut map = HashMap::new();
     for device in set.devices()? {
-        // C# parity: app/src/Services/Win32/SetupApi.cs:94-105
         // Keep other devices' results on a per-device failure, but record the failure.
         let entry = (|| -> Result<(String, String)> {
             let instance_id = device.instance_id()?;
-            // C# parity: app/src/Services/Win32/SetupApi.cs:101-108
             let raw = device.property_raw(SPDRP_HARDWAREID, 2048)?;
             let hardware_id = wide::from_wide(&property_units(&raw.bytes)?);
             Ok((instance_id.to_uppercase(), hardware_id))
         })();
         match entry {
             Ok((instance_id, hardware_id)) => {
-                // C# parity: app/src/Services/Win32/SetupApi.cs:73-111
                 if !hardware_id.is_empty() {
                     map.insert(instance_id, hardware_id);
                 }

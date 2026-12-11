@@ -82,7 +82,6 @@ impl Hash {
     }
 
     fn finish(self) -> Result<String> {
-        // C# parity: Services/AutoUpdateService.cs:102,119 (lower-case hexadecimal).
         Ok(hex(&self.digest::<32>()?))
     }
 }

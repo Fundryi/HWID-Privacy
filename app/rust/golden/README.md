@@ -14,6 +14,6 @@ or `--time <private-file>`. Use an absolute output path under this ignored
 folder and a new subfolder for each run. Inspect `--dump` diagnostics too.
 Never use cleaning or update installation as part of a read-only capture.
 
-Historical C# parity captures remain private. Reproducing them requires a
+Historical legacy captures remain private. Reproducing them requires a
 separate historical checkout and its matching harness; the current gate
 verifies the Rust implementation and its fabricated fixtures.

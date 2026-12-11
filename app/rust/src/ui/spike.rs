@@ -751,7 +751,6 @@ fn main_replica() -> Vec<Node> {
     ]
 }
 
-/// The C# `UpdateResponsiveLayout` with the owner-approved DPI clamp (AD-37).
 fn responsive(form: &Form, _client: Size) {
     let s = |v| form.scale(v);
     let sidebar = s(theme::SIDEBAR_MIN_WIDTH);
@@ -767,8 +766,6 @@ fn responsive(form: &Form, _client: Size) {
         let Some(side) = t.find_mut(SIDEBAR) else {
             return;
         };
-        // C# parity: sidebarPanel.ClientSize.Width (scroll bar already excluded) minus the
-        // scroll bar width again (SectionedViewForm.cs:650-651).
         let client_w = sidebar - side.margin.horizontal() - bar;
         let item = client_w - side.padding.horizontal() - bar - theme::SIDEBAR_ITEM_INSET;
         for c in side.children_mut() {
@@ -1003,8 +1000,7 @@ fn spike() {
         true
     })
     .unwrap();
-    // First layout used the default sidebar width; C# runs UpdateResponsiveLayout in the
-    // constructor, so run it once more before showing.
+    // Relayout before showing; the first layout used the default sidebar width.
     main.relayout();
     main.set_active(FIRST_SECTION, true);
     main.show();
@@ -1281,7 +1277,7 @@ fn spike() {
     assert_eq!(side_pressed_px, rgb(theme::SIDEBAR_ITEM_HOVER));
     log.clicks.borrow_mut().clear();
 
-    // Disabled button paint (C# Old View while loading).
+    // Disabled button paint while Old View is loading.
     main.set_enabled(FIRST_FOOTER_BUTTON + 5, false);
     main.set_text(FIRST_FOOTER_BUTTON + 5, "📜 Loading...");
     main.set_visible(LOADING, true);
@@ -1303,7 +1299,7 @@ fn spike() {
     main.set_enabled(FIRST_FOOTER_BUTTON + 5, true);
     main.set_text(FIRST_FOOTER_BUTTON + 5, "📜 Old View");
 
-    // Minimum size: the footer wraps like C#.
+    // Minimum size: the footer wraps.
     // SAFETY: Resizes our own window below its minimum; WM_GETMINMAXINFO clamps it.
     unsafe {
         let _ = SetWindowPos(mh, None, 0, 0, 100, 100, SWP_NOMOVE | SWP_NOZORDER);

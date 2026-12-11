@@ -1,5 +1,3 @@
-//! Local timestamps preserve the C# date and export filename formats.
-
 use super::{Error, Result, record};
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -9,7 +7,6 @@ use windows::Win32::System::Time::{
 
 /// Formats Unix seconds in local time as yyyy-MM-dd HH:mm:ss.
 pub fn unix_to_local(secs: i64) -> Option<String> {
-    // C# parity: Hardware/SystemInfo.cs:77
     match local_time(secs, None) {
         Ok(local) => Some(display_time(&local)),
         Err(error) => {
@@ -20,7 +17,6 @@ pub fn unix_to_local(secs: i64) -> Option<String> {
 }
 /// Returns local dd.MM.yyyy and HH;mm;ss filename components.
 pub fn export_stamp() -> (String, String) {
-    // C# parity: Services/FileExportService.cs:20
     // Keep the separate DateTime.Now reads used for the two filename components.
     // SAFETY: GetLocalTime has no caller-owned pointers and cannot fail.
     let date = unsafe { GetLocalTime() };

@@ -19,7 +19,7 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
 };
 use windows::Win32::Foundation::{ERROR_INVALID_DATA, ERROR_NOT_FOUND};
 
-// C# parity: app/src/Services/DeviceCleaningService.cs:110-125. Exact joined-ID equality.
+// Match exact joined hardware IDs; partial matches would exempt unrelated devices from cleaning.
 const IGNORED: [&str; 10] = [
     r"SW\{96E080C7-143C-11D1-B40F-00A0C9223196}",
     "ms_pppoeminiport",
@@ -74,7 +74,6 @@ fn scan_inner() -> win::Result<Scan> {
     let mut devices = Vec::new();
     let mut data = Vec::new();
     for device in set.devices()? {
-        // C# parity: app/src/Services/DeviceCleaningService.cs:59-80.
         // INSTALL_STATE's required size, not its DWORD value, defines the legacy flag.
         let legacy_absent = match device.property_raw(SPDRP_INSTALL_STATE, 1024) {
             Ok(raw) => raw.required_size == 0,
@@ -114,8 +113,7 @@ fn scan_inner() -> win::Result<Scan> {
         if IGNORED.contains(&hardware_id.as_str()) {
             continue;
         }
-        // C# parity: app/src/Services/DeviceCleaningService.cs:97-107. Empty successful
-        // descriptions win over friendly names; only missing properties fall back.
+        // A successful empty description stays empty; only missing properties fall back.
         let description = property_text(
             &device,
             &[SPDRP_DEVICEDESC, SPDRP_FRIENDLYNAME],
@@ -125,7 +123,6 @@ fn scan_inner() -> win::Result<Scan> {
         .unwrap_or_else(|| "Unknown Device".to_owned());
         let class =
             property_text(&device, &[SPDRP_CLASS], &device_name, &mut out).unwrap_or_default();
-        // C# parity: app/src/Services/DeviceCleaningService.cs:87-96,124.
         data.push(*device.data());
         devices.push(GhostDevice {
             name: "True".to_owned(),
@@ -145,8 +142,7 @@ fn scan_inner() -> win::Result<Scan> {
 }
 
 fn classify(legacy_absent: bool, present: Option<bool>) -> Option<Presence> {
-    // An unknown present check cannot disagree with a legacy "present": skip it like C#
-    // instead of listing every present device as Unclear when the snapshot fails.
+    // If the present-device snapshot fails, skip devices not flagged absent rather than listing every present device as Unclear.
     match (legacy_absent, present) {
         (false, Some(true) | None) => None,
         (true, Some(false)) => Some(Presence::Absent),
@@ -160,8 +156,7 @@ fn property_text(
     device_name: &str,
     out: &mut Out,
 ) -> Option<String> {
-    // C# parity: app/src/Services/DeviceCleaningService.cs:59-69. Do not grow the
-    // buffer or use wide::from_wide: embedded NULs and leading NUL trimming matter.
+    // Keep the fixed-size property read and embedded NULs; trim leading NULs without using wide::from_wide.
     let mut last_failure = None;
     for &property in properties {
         match device.property_raw(property, 1024) {
@@ -175,7 +170,6 @@ fn property_text(
                 }
                 return Some(text.trim_matches('\0').to_owned());
             }
-            // C# parity: DeviceCleaningService.cs:59-80. Unset properties have no value.
             Err(error) if error.code == ERROR_INVALID_DATA.0 || error.code == ERROR_NOT_FOUND.0 => {
                 continue;
             }
@@ -242,7 +236,6 @@ impl Scan {
                             if cancel.is_cancelled() {
                                 return Ok(false);
                             }
-                            // C# parity: app/src/Services/DeviceCleaningService.cs:171-175.
                             // Copied SP_DEVINFO_DATA belongs to the retained, uniquely owned set.
                             self.set.remove_device(&self.data[index]).map(|()| true)
                         },
@@ -250,7 +243,6 @@ impl Scan {
                     match result {
                         Some(Ok(removed)) => Ok(removed),
                         Some(Err(error)) => {
-                            // C# parity: app/src/Services/DeviceCleaningService.cs:182-183.
                             status(&format!(
                                 "Failed to remove: {}. Error code: {}",
                                 device.description, error.code
@@ -332,7 +324,6 @@ fn remove_selected(
         status("No selected devices were removable.");
         return false;
     }
-    // C# parity: app/src/Services/DeviceCleaningService.cs:164,178,188,192-195.
     status(&format!(
         "\r\nAttempting to remove {} ghost device(s)...\r\n",
         eligible.len()

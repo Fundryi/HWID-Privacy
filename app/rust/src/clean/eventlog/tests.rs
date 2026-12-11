@@ -214,7 +214,7 @@ fn cancel_waits_for_running_restore_and_starts_no_replacements() {
 }
 
 #[test]
-fn overview_matches_csharp_text_and_padding() {
+fn overview_preserves_text_and_padding() {
     let lines = Arc::new(Mutex::new(Vec::new()));
     let output = lines.clone();
     let emit: Status =

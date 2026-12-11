@@ -94,7 +94,7 @@ pub(super) fn clear_advanced(
     if !matches!(first, Attempt::Failed(_)) {
         return finish_clear(name, first, emit);
     }
-    // C# parity: EventLogCleaningService.cs:127-128 (OPT-6 retains the wrong '-' and space substitutions).
+    // Preserve the two historical filename substitutions under OPT-6; correcting them changes which fallback path is selected.
     let path = process::system32("wevtutil.exe")
         .with_file_name("Winevt")
         .join("Logs")
@@ -116,7 +116,7 @@ pub(super) fn clear_advanced(
             "SYSTEM:(F)".into(),
             format!("{user}:(F)"),
         ] {
-            // C# parity: EventLogCleaningService.cs:135-138 (permanent ACL changes; tool stderr does not stop retries).
+            // The ACL changes persist; stderr from the permission tools does not prevent the retry.
             let output = run_destructive(
                 "icacls.exe",
                 &[&file, "/grant:r", &grant, "/T"],
@@ -144,7 +144,7 @@ pub(super) fn clear_advanced(
             emit: emit.clone(),
         };
         let file = temporary.path.to_string_lossy();
-        // C# parity: EventLogCleaningService.cs:150-152 (export isn't retained and its result doesn't gate the clear).
+        // This export is temporary and does not gate clearing; it is not a backup.
         let output = run_destructive("wevtutil.exe", &["epl", name, &file], cancel, emit)?;
         if let Some(output) = output
             && !output.stderr.is_empty()
@@ -157,7 +157,6 @@ pub(super) fn clear_advanced(
     } else {
         return Ok(Attempt::DryRun);
     }
-    // C# parity: EventLogCleaningService.cs:167-174 (file deletion counts as clearing without a service recheck).
     if file_exists(&path) {
         checkpoint(cancel)?;
         match guarded(&format!("Delete {}", path.display()), emit, || {
@@ -193,7 +192,7 @@ fn finish_clear(name: &str, result: Attempt, emit: &Status) -> Result<Attempt> {
     Ok(result)
 }
 fn process_clear(name: &str, cancel: &Cancel, emit: &Status) -> Result<bool> {
-    // C# parity: EventLogCleaningService.cs:121,372-375 (empty stderr, not ExitCode, is the success rule).
+    // This fallback treats empty stderr as success regardless of the process exit code.
     match run_destructive("wevtutil.exe", &["cl", name], cancel, emit)? {
         Some(output) => {
             let success = output.stderr.is_empty();
@@ -221,7 +220,6 @@ fn run_destructive(
     })
 }
 fn file_exists(path: &PathBuf) -> bool {
-    // C# parity: EventLogCleaningService.cs:132,168 (File.Exists also returns false on metadata errors).
     match fs::metadata(path) {
         Ok(info) => info.is_file(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
@@ -247,7 +245,6 @@ struct TempExport {
 }
 impl Drop for TempExport {
     fn drop(&mut self) {
-        // C# parity: EventLogCleaningService.cs:157-164 (the export is always discarded, including on cancellation).
         if let Err(error) = guarded(
             &format!("Delete temporary export {}", self.path.display()),
             &self.emit,

@@ -31,7 +31,6 @@ struct Extensions {
 /// Collects this hardware section through the shared output builder.
 pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     // The shared collect_all worker supplies the 60-second WMI/provider deadline.
-    // C# parity: Hardware/MonitorInfo.cs:31. Do not filter Active or reorder rows.
     match wmi::query(wmi::Namespace::Wmi, "SELECT * FROM WmiMonitorID") {
         Ok(rows) if !rows.is_empty() => {
             let extensions = collect_extensions(&rows);
@@ -73,7 +72,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
                     }
                     Err(error) => {
                         out.fallback_failed("WMI monitor details", &error);
-                        // C# parity: Hardware/MonitorInfo.cs:88-90. An invalid row keeps its group.
                         out.info("Error", &format!("Error reading monitor details: {error}"));
                     }
                 }
@@ -420,8 +418,7 @@ fn extension_error(mut error: win::Error) -> win::Error {
 
 fn wmi_details(row: &wmi::Row) -> win::Result<Details> {
     let mut details = Vec::new();
-    // C# parity: Hardware/MonitorInfo.cs:62-79. No trimming or numeric placeholder
-    // filtering applies to WMI strings; remove every NUL element, including interior NULs.
+    // Remove all NUL elements, including interior NULs, but keep whitespace and numeric placeholders in WMI strings.
     for (property, label) in [
         ("ManufacturerName", "Manufacturer"),
         ("UserFriendlyName", "Model"),
@@ -464,7 +461,6 @@ fn collect_registry(ctx: &Ctx, out: &mut Out) {
     let mut failures = Vec::new();
     let monitors = registry_monitors(out, &mut failures);
     if monitors.is_empty() {
-        // C# parity: Hardware/MonitorInfo.cs:46. Empty success keeps the original message.
         out.text(NO_MONITORS);
     } else {
         let present = match ctx.present_instance_ids() {
@@ -502,7 +498,6 @@ fn write_registry_monitor(
     edid: &edid::Edid,
     present: Option<&std::collections::HashSet<String>>,
 ) {
-    // C# parity: Hardware/MonitorInfo.cs:199-224. Keep every legacy field in order.
     out.info("Manufacturer", &edid.manufacturer);
     write_details(out, &edid.descriptors);
     if let Some(serial) = edid.numeric_serial {
@@ -596,7 +591,6 @@ fn registry_monitors(out: &mut Out, failures: &mut Vec<win::Error>) -> Vec<(Stri
             return monitors;
         }
     };
-    // C# parity: Hardware/MonitorInfo.cs:183-188. Registry enumeration order is retained.
     for model in models {
         let instances = match registry::subkeys(&format!(r"{root}\{model}")) {
             Ok(instances) => instances,

@@ -371,7 +371,6 @@ fn try_enable_privilege(name: &str) -> Result<()> {
         ));
     }
     let mut token = HANDLE::default();
-    // C# parity: Services/Win32/EventLogApi.cs:386
     // SAFETY: The pseudo process handle is borrowed; token is a writable output.
     unsafe {
         OpenProcessToken(

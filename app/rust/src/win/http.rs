@@ -25,7 +25,6 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-// C# parity: Services/AutoUpdateService.cs:28 (HttpClient's default 100 s budget).
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(100);
 // Far above any HWIDChecker.exe build; bounds retained memory for a hostile reply.
 pub(crate) const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
@@ -404,7 +403,6 @@ pub(crate) fn download_capped(
     }
     object.push(0);
     let start = Instant::now();
-    // C# parity: Services/AutoUpdateService.cs:29 (the exact User-Agent).
     // SAFETY: Static UTF-16 strings and null proxy pointers are valid; the guard closes it.
     let session = Internet::new(
         unsafe {
@@ -455,7 +453,6 @@ pub(crate) fn download_capped(
         )
     }
     .map_err(|e| Error::from_win("WinHttpSetOption(redirects)", e))?;
-    // C# parity: Services/AutoUpdateService.cs:32-38 (cache-busting request headers).
     let headers =
         wide::to_wide("Cache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\n");
     timeouts(&request, start, budget, cancel)?;
@@ -489,7 +486,6 @@ pub(crate) fn download_capped(
         )
     }
     .map_err(|e| Error::from_win("WinHttpQueryHeaders(status)", e))?;
-    // C# parity: Services/AutoUpdateService.cs:97,200 (EnsureSuccessStatusCode).
     if !(200..300).contains(&code) {
         return Err(Error::msg("HTTP GET", format!("HTTP status {code}")));
     }

@@ -1,9 +1,6 @@
-//! C# summary text and overview columns.
-
 use super::{Status, batch::Counts};
 
 pub(super) fn summary(standard: usize, additional: usize, counts: &Counts, emit: &Status) {
-    // C# parity: EventLogCleaningService.cs:514-543 (including intentional column widths).
     if counts.failed.is_empty() {
         emit(&format!(
             "Summary: {} logs cleared successfully",

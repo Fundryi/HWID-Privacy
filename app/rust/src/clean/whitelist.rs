@@ -14,8 +14,7 @@ use std::{
 /// The fail-closed message shown instead of offering removal after a whitelist read error.
 pub const READ_FAILURE: &str = "Whitelist file could not be read. No devices will be removed.";
 
-// C# parity: app/src/Services/DeviceWhitelistService.cs:85-101. Field order and
-// PascalCase names are the on-disk contract; no removal token is serialized.
+// The on-disk contract uses ordered PascalCase fields and excludes removal tokens.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Entry {
@@ -26,7 +25,6 @@ struct Entry {
 }
 
 fn path() -> PathBuf {
-    // C# parity: app/src/Services/DeviceWhitelistService.cs:17.
     std::env::temp_dir().join("hwid_device_whitelist.json")
 }
 
@@ -64,7 +62,6 @@ pub fn reset_whitelist() -> Result<(), String> {
 
 /// Matches the legacy joined hardware ID exactly, including case and empty strings.
 pub fn is_whitelisted(device: &GhostDevice, whitelist: &[GhostDevice]) -> bool {
-    // C# parity: app/src/Services/DeviceWhitelistService.cs:60.
     whitelist
         .iter()
         .any(|entry| entry.hardware_id == device.hardware_id)
@@ -82,7 +79,6 @@ fn decode(bytes: &[u8]) -> win::Result<Vec<GhostDevice>> {
     let bytes = without_bom(bytes)?;
     // JsonDocument.GetProperty uses the last duplicate key; Value preserves that
     // behavior before the required, case-sensitive string fields are validated.
-    // C# parity: app/src/Services/DeviceWhitelistService.cs:83-90.
     let entries: Vec<serde_json::Value> = serde_json::from_slice(&bytes)
         .map_err(|error| Error::msg("Read whitelist JSON", error.to_string()))?;
     let entries: Vec<Entry> = entries
@@ -106,7 +102,6 @@ fn decode(bytes: &[u8]) -> win::Result<Vec<GhostDevice>> {
 fn without_bom(bytes: &[u8]) -> win::Result<Cow<'_, [u8]>> {
     // File.ReadAllText detects UTF-8, UTF-16 and UTF-32 BOMs; UTF-32 LE must be
     // checked before UTF-16 LE because the first two bytes are identical.
-    // C# parity: app/src/Services/DeviceWhitelistService.cs:31.
     let utf32 = if bytes.starts_with(&[0xFF, 0xFE, 0, 0]) {
         Some(true)
     } else if bytes.starts_with(&[0, 0, 0xFE, 0xFF]) {
@@ -172,9 +167,7 @@ fn encode(devices: &[GhostDevice]) -> win::Result<Vec<u8>> {
             class: device.class.clone(),
         })
         .collect();
-    // C# parity: app/src/Services/DeviceWhitelistService.cs:48-54. WriteIndented uses
-    // Environment.NewLine (CRLF). serde_json escapes LF inside strings, so every raw LF
-    // is structural whitespace.
+    // Match the whitelist file's CRLF layout; serialized string LFs are escaped, so only structural LFs are rewritten.
     serde_json::to_string_pretty(&entries)
         .map(|json| json.replace('\n', "\r\n").into_bytes())
         .map_err(|error| Error::msg("Write whitelist JSON", error.to_string()))
@@ -252,10 +245,10 @@ mod tests {
     const RUST: &[u8] = include_bytes!("../../tests/fixtures/wp-11/rust-whitelist.json");
 
     #[test]
-    fn csharp_escapes_bom_and_rust_schema_interoperate() {
+    fn legacy_escapes_bom_and_rust_schema_interoperate() {
         let mut bom = vec![0xEF, 0xBB, 0xBF];
         bom.extend_from_slice(LEGACY);
-        let entries = decode(&bom).expect("C# whitelist with BOM");
+        let entries = decode(&bom).expect("legacy whitelist with BOM");
         assert_eq!(entries[0].description, "USB Gerät & <Reserve> 'A' + 🔒");
         assert_eq!(
             entries[0].hardware_id,

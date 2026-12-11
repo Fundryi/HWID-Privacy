@@ -127,7 +127,7 @@ fn system32_is_absolute_and_rejects_path_escape() {
 }
 
 #[test]
-fn cloned_cancel_prevents_start_with_exact_csharp_text() {
+fn cloned_cancel_prevents_start_with_exact_error_text() {
     let cancel = Cancel::new();
     let shared = cancel.clone();
     assert!(!shared.is_cancelled());

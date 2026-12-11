@@ -24,8 +24,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
                 "native (CPUID)"
             });
             if let Ok(rows) = &result {
-                // C# parity: Hardware/CpuInfo.cs:23-30. No separators between sockets;
-                // null serials are omitted, but empty strings and OEM placeholders stay.
                 for row in rows {
                     write_processor(
                         out,
@@ -41,7 +39,7 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     // x86-64 guarantees CPUID. The pinned Rust 1.98 intrinsics are safe, so the
     // provider needs neither unsafe nor a second Win32 helper implementation.
     let leaf0 = __cpuid(0);
-    // C# parity: Hardware/CpuInfo.cs:38,47,62. maxLeaf is a signed Int32.
+    // Interpret the maximum CPUID leaf as signed so a high-bit leaf does not pass the basic range check.
     let leaf1 = (leaf0.eax as i32 >= 1).then(|| __cpuid(1));
     let leaf3 = (leaf0.eax as i32 >= 3).then(|| __cpuid(3));
     write_cpuid(out, leaf0, leaf1, leaf3);
@@ -171,8 +169,7 @@ fn write_cpuid(
     leaf1: Option<CpuidResult>,
     leaf3: Option<CpuidResult>,
 ) {
-    // C# parity: Hardware/CpuInfo.cs:35-45. Even with no WMI rows, the CPUID
-    // block begins with a blank line; vendor bytes use EBX, EDX, ECX ASCII.
+    // Emit CPUID data even without WMI rows; vendor bytes are ASCII in EBX, EDX, ECX order.
     let vendor: String = [leaf0.ebx, leaf0.edx, leaf0.ecx]
         .into_iter()
         .flat_map(u32::to_le_bytes)
@@ -191,8 +188,7 @@ fn write_cpuid(
         let base_family = (leaf.eax >> 8) & 0xF;
         let ext_model = (leaf.eax >> 16) & 0xF;
         let ext_family = (leaf.eax >> 20) & 0xFF;
-        // C# parity: Hardware/CpuInfo.cs:56-59. Extended model applies only
-        // to base families 6/15; extended family applies only to base family 15.
+        // Extended model applies only to base families 6 and 15; extended family applies only to base family 15.
         let family = if base_family == 0xF {
             base_family + ext_family
         } else {

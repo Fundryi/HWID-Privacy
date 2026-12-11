@@ -38,7 +38,6 @@ pub struct Provider {
     pub collect: fn(&Ctx, &mut Out) -> Result<(), win::Error>,
 }
 
-// C# parity: HardwareInfoManager.cs:23-38.
 pub static PROVIDERS: [Provider; 16] = [
     Provider {
         title: "DISK DRIVES",
@@ -302,7 +301,6 @@ fn anticheat_error(failure: &win::anticheat::FailedLayer) -> win::Error {
 
 /// Formats a raw report with the legacy header and ordered section headings.
 pub fn full_report(sections: &[Section]) -> String {
-    // C# parity: HardwareInfoManager.cs:51-52,99-103; SectionedViewForm.cs:833.
     let mut body = report::format_header("Comprehensive HWID Checker");
     for section in sections {
         body.push_str(&report::format_section(section.title, &section.body));

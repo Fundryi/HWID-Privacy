@@ -1,9 +1,8 @@
 //! Owned by WP-17: update check and download progress window.
 //!
-//! C# flow (`SectionedViewForm.CheckUpdatesButton_Click` + `AutoUpdateService`): the button
-//! shows `⟳ Checking...` while the check runs, then the no-update box, the error box, or the
-//! Yes/No prompt; after Yes the progress window and the restart. Here the check runs on a
-//! worker and reports to a hidden form, so the UI stays live like the C# `await`.
+//! The button shows `⟳ Checking...` while the check runs, then the no-update box, the error box,
+//! or the Yes/No prompt; after Yes the progress window and the restart. Here the check runs on a
+//! worker and reports to a hidden form so the UI stays responsive.
 
 use super::controls::{self, Ctl, LabelSpec};
 use super::layout::{Anchor, Node, Size, Track};
@@ -16,8 +15,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use windows::Win32::Foundation::HWND;
 
-// C# parity: UI/Forms/SectionedViewForm.cs:255,778,812 (the `⟳` prefix is the button's
-// icon-font glyph, DESIGN.md 14).
 /// The Updates button text at rest.
 pub const UPDATES_TEXT: &str = "Updates";
 pub const CHECKING_TEXT: &str = "Checking...";
@@ -36,7 +33,6 @@ const DETAIL: u16 = 3;
 const ICON: u16 = 4;
 const STEP_TIMER: usize = 1;
 const PAINT_MS: u32 = 10;
-// C# parity: Services/AutoUpdateService.cs:244 (`await Task.Delay(500)` after completion).
 const HOLD_MS: u32 = 500;
 
 enum Msg {
@@ -149,7 +145,6 @@ pub fn offer(owner: HWND, button: HWND, downloaded: Downloaded) {
 
 /// Checks for updates and drives the modal update flow for its originating button.
 pub fn check_and_update(owner: HWND, button: HWND) {
-    // C# parity: UI/Forms/SectionedViewForm.cs:775-779.
     controls::set_enabled(button, false);
     controls::set_text(button, CHECKING_TEXT);
     if let Err(error) = start(owner, button, None) {
@@ -212,7 +207,6 @@ fn panicked(op: &'static str, message: &str) -> String {
 }
 
 fn spec() -> FormSpec {
-    // C# parity: Services/AutoUpdateService.cs:148-156. Outer size scaled per AD-39.
     let mut spec = FormSpec::new(
         "Updating HWID Checker",
         WindowSize::Outer {
@@ -302,7 +296,6 @@ fn checked(flow: &Flow, form: &Form, result: Result<UpdateCheck, String>) {
         }
         Ok(UpdateCheck::UpToDate) => {
             form.destroy();
-            // C# parity: UI/Forms/SectionedViewForm.cs:786-787.
             msgbox::show(
                 active_owner(),
                 "You are already running the latest version.",
@@ -314,7 +307,6 @@ fn checked(flow: &Flow, form: &Form, result: Result<UpdateCheck, String>) {
         }
         Ok(UpdateCheck::Available(downloaded)) => downloaded,
     };
-    // C# parity: Services/AutoUpdateService.cs:135-145 (decline shows nothing more).
     let answer = msgbox::show(
         active_owner(),
         PROMPT,
@@ -381,7 +373,7 @@ fn installed(flow: &Flow, form: &Form, result: Result<(), String>) {
         form.progress_set(BAR, 0);
         form.set_text(LABEL, FAILED_TEXT);
         form.set_text(DETAIL, "");
-        // C# parity: Services/AutoUpdateService.cs:279-280 (box over the open progress window).
+        // Keep the progress window open to own the failure message box.
         msgbox::show(
             active_owner(),
             &format!("Update failed: {error}"),
@@ -390,13 +382,11 @@ fn installed(flow: &Flow, form: &Form, result: Result<(), String>) {
             Icon::Error,
         );
     }
-    // C# never closes the progress window after a failure; it closes once the box is read.
     form.destroy();
     restore(flow.button);
 }
 
 fn check_failed(error: &str) {
-    // C# parity: Services/AutoUpdateService.cs:82-83.
     msgbox::show(
         active_owner(),
         &format!("Error checking for updates: {error}"),
@@ -407,12 +397,10 @@ fn check_failed(error: &str) {
 }
 
 fn active_owner() -> HWND {
-    // C# parity: Services/AutoUpdateService.cs:82,135,279; UI/Forms/SectionedViewForm.cs:789.
     msgbox::active_window()
 }
 
 fn restore(button: HWND) {
-    // C# parity: UI/Forms/SectionedViewForm.cs:810-813 (`finally`).
     controls::set_enabled(button, true);
     controls::set_button_fore(button, None);
     controls::set_text(button, UPDATES_TEXT);

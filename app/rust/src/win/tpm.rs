@@ -132,8 +132,7 @@ pub(crate) fn rsa_public_hash(bytes: &[u8]) -> Result<String> {
         aligned[i / 4] |= u32::from(*byte) << (8 * (i % 4));
     }
     let mut size = 0;
-    // C# parity: Windows' EndorsementKey.GetPublicEndorsementKey encodes type 72
-    // (CNG RSA public key) then hashes the resulting PKCS#1 DER, not the PCP blob.
+    // Hash the PKCS#1 DER encoding of the CNG RSA type 72 key rather than the PCP blob.
     // SAFETY: The aligned blob's embedded lengths were checked against its allocation.
     unsafe {
         CryptEncodeObjectEx(
@@ -327,8 +326,6 @@ pub fn powershell_status() -> Result<PowerShellOutput> {
 
 /// Reads the legacy endorsement-key formatting with a 15-second process deadline.
 pub fn powershell_ek() -> Result<PowerShellOutput> {
-    // C# parity: Hardware/TpmInfo.cs:174. Keep formatted text for every native
-    // failure, incomplete field set, and ambiguous certificate ordering.
     run(
         "Get-TpmEndorsementKeyInfo",
         "Get-TpmEndorsementKeyInfo -Hash 'Sha256' | Format-List",
@@ -347,9 +344,7 @@ fn run(op: &'static str, command: &str) -> Result<PowerShellOutput> {
         .parent()
         .ok_or_else(|| Error::msg(op, "the System32 directory has no parent"))?;
     let exe = parent.join(r"WindowsPowerShell\v1.0\powershell.exe");
-    // C# parity: Hardware/TpmInfo.cs:282 runs `-Command` with the user profile.
-    // `-NoProfile` is a deliberate improvement: a broken or slow profile must not
-    // add stderr noise or delay; cmdlet and Format-List output stay the same.
+    // `-NoProfile` prevents a broken or slow user profile from delaying the cmdlet or adding stderr noise.
     // The shared runner owns the process/job/pipes and kills the tree on timeout.
     let output = process::run(
         &exe,
@@ -367,9 +362,7 @@ fn run(op: &'static str, command: &str) -> Result<PowerShellOutput> {
     } else {
         None
     };
-    // C# parity: Hardware/TpmInfo.cs:175-178,218-222. C# never reads stderr, so a
-    // cmdlet error with empty stdout keeps the provider's fixed text; the error
-    // goes to diagnostics. Only start failures and timeouts above are errors.
+    // Return Ok even on nonzero exit with empty stdout; only launch and timeout failures are Err.
     Ok(PowerShellOutput {
         text: output.stdout,
         failure,

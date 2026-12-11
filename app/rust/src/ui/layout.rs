@@ -1,15 +1,14 @@
-//! Owned by WP-10a: declarative form trees and the WinForms layout subset the forms use (A9).
+//! Declarative form trees and layout.
 //!
 //! A form is a tree of [`Node`]s: containers (`Panel` = DefaultLayout dock, `Table` =
 //! TableLayoutPanel, `Flow` = FlowLayoutPanel) and leaves (one native control each). The tree is
-//! data; [`arrange`] places every node exactly like the WinForms engines, which this file ports.
+//! data; [`arrange`] places every node.
 //!
 //! Units: builders take 96-DPI logical pixels. The window kit calls [`Node::rescale`] once at
-//! creation and on every DPI change (like WinForms `ScaleControl`), so a live tree holds device
+//! creation and on every DPI change, so a live tree holds device
 //! pixels. Code that edits a live tree must use device pixels (`Form::scale`).
 //!
-//! Differences from WinForms, on purpose: Panel children dock in list order (WinForms docks in
-//! reverse `Controls` order, so C# adds the bottom control first); table cells always carry an
+//! Panel children dock in list order; table cells always carry an
 //! explicit column and row; no cell borders, no row spans, no right-to-left containers.
 //!
 //! Portions ported from dotnet/winforms `Layout/FlowLayout*.cs`, `Layout/TableLayout.cs`,
@@ -62,7 +61,7 @@ pub struct Point {
     pub y: i32,
 }
 
-/// WinForms `Padding`: left, top, right, bottom.
+/// Padding in left, top, right, bottom order.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Pad {
     /// Left.
@@ -208,7 +207,6 @@ impl Anchor {
     pub const LEFT: Anchor = Anchor(4);
     /// `AnchorStyles.Right`.
     pub const RIGHT: Anchor = Anchor(8);
-    /// WinForms default `Top | Left`.
     pub const DEFAULT: Anchor = Anchor(1 | 4);
 
     fn has(self, other: Anchor) -> bool {
@@ -262,7 +260,7 @@ pub enum Kind {
     },
 }
 
-/// One control or container with its WinForms layout properties.
+/// One control or container with its layout properties.
 #[derive(Debug)]
 pub struct Node {
     /// Control id for leaves (form-unique, non-zero); optional for containers (0 = none).
@@ -293,7 +291,7 @@ pub struct Node {
     pub row: usize,
     /// Table column span.
     pub col_span: usize,
-    /// `BackColor`; `None` = inherit from the parent (WinForms ambient color).
+    /// `BackColor`; `None` inherits the parent's color.
     pub back: Option<Color>,
     /// Card look for a container: a 1 px `BORDER` outline with rounded corners of this
     /// logical radius over the parent's color (`DESIGN.md` 5); `None` = plain fill.
@@ -358,7 +356,7 @@ impl Node {
         }
     }
 
-    /// A leaf control with the WinForms default margin and size of its kind.
+    /// A leaf control with the default margin and size of its kind.
     pub fn leaf(id: u16, ctl: Ctl) -> Self {
         let (margin, size) = ctl.defaults();
         Self::new(id, Kind::Leaf(ctl), margin, size)
@@ -548,12 +546,12 @@ impl Node {
         matches!(self.kind, Kind::Leaf(_))
     }
 
-    /// Rescales every length in the subtree to `to` DPI (WinForms `ScaleControl`).
+    /// Rescales every length in the subtree to `to` DPI.
     ///
     /// Lengths are computed from the logical (96-DPI) values captured on the first call, so
-    /// moving between monitors never accumulates rounding (WinForms scales the current values
-    /// and can drift by a pixel per move). Device-pixel edits made through `Form::with_tree`
-    /// are replaced too; re-apply them in the `Event::Resize` handler that follows.
+    /// moving between monitors never accumulates rounding. Device-pixel edits made through
+    /// `Form::with_tree` are replaced too; re-apply them in the `Event::Resize` handler that
+    /// follows.
     pub fn rescale(&mut self, from: u32, to: u32) {
         if self.logical.is_none() {
             self.logical = Some(Box::new(Logical {
@@ -1470,7 +1468,6 @@ fn table_preferred(node: &Node, proposed: Size, measure: &mut Measure<'_>) -> Si
         w: proposed.w.max(1),
         h: proposed.h.max(1),
     };
-    // C# parity: InflateColumns honors the constraint for a docked Fill/Top table in a Panel.
     let honor = proposed.w < i32::from(i16::MAX) && matches!(node.dock, Dock::Fill | Dock::Top);
     apply_styles(&mut info, cells, proposed, true, honor, measure)
 }

@@ -133,7 +133,6 @@ fn neighbor(row: &MIB_IPNET_ROW2) -> Option<Neighbor> {
         AF_INET6 => {
             // SAFETY: AF_INET6 selects Ipv6 and IN6_ADDR's initialized 16-byte view.
             let bytes = unsafe { row.Address.Ipv6.sin6_addr.u.Byte };
-            // C# parity: IpHlpApi.cs:107-112. Do not include sin6_scope_id in report IPs.
             IpAddr::V6(Ipv6Addr::from(bytes))
         }
         _ => return None,
@@ -250,7 +249,6 @@ fn adapter_names(buffer: &[u64]) -> Result<HashMap<u32, String>> {
         row = adapter.Next;
     }
     if row.is_null() {
-        // C# parity: Hardware/ArpInfo.cs:101-113. IPv4 names take priority over added IPv6 names.
         names.extend(ipv4_names);
         Ok(names)
     } else {

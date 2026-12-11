@@ -113,7 +113,6 @@ pub fn collect(_ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
         Ok::<_, win::Error>(())
     })();
     if let Err(error) = result {
-        // C# parity: Hardware/UsbInfo.cs:49-51. Keep the fixed error and add AD-03 detail.
         out.fallback_failed("native SetupAPI", &error)
             .info("Error", "Unable to retrieve USB information")
             .info("Error", &error.to_string());
@@ -185,8 +184,6 @@ fn render_device(
 }
 
 fn serial_from_instance_id(instance_id: &str) -> Option<&str> {
-    // C# parity: Hardware/UsbInfo.cs:25-32. USBSTOR also matches; do not trim or
-    // reject empty tails, all-zero tails, or a closing brace on its own.
     if !instance_id.get(..3)?.eq_ignore_ascii_case("USB") {
         return None;
     }
@@ -195,7 +192,6 @@ fn serial_from_instance_id(instance_id: &str) -> Option<&str> {
 }
 
 fn append_device(out: &mut Out, first: &mut bool, name: &str, serial: Option<&str>) {
-    // C# parity: Hardware/UsbInfo.cs:41-47. Separators occur only between devices.
     if !*first {
         out.separator();
     }

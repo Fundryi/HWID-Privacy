@@ -3,14 +3,13 @@
 use crate::{hw::Ctx, report::Out, win};
 use win::firmware::{Smbios, Structure};
 
-/// Collects CHASSIS from SMBIOS, retaining the C# unavailable and optional-field texts.
+/// Collects CHASSIS from SMBIOS.
 pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
     if let Some(smbios) = ctx.smbios() {
         write_smbios(smbios, out);
         append_power_supplies(smbios, out);
     } else {
         out.text("Chassis information not available.");
-        // AD-03: the C# firmware reader silently returned null on an OS/parser failure.
         ctx.smbios_result()?;
     }
     Ok(())
@@ -65,7 +64,6 @@ fn append_power_supplies(smbios: &Smbios, out: &mut Out) {
 fn write_smbios(smbios: &Smbios, out: &mut Out) {
     let mut fields = [""; 4];
     let mut chassis_type = None;
-    // C# parity: FirmwareTable.cs:133-134,255-259. Keep earlier fields absent from a short repeat.
     for chassis in smbios.structures.iter().filter(|record| record.kind == 3) {
         for (field, offset) in fields.iter_mut().zip([4, 6, 7, 8]) {
             if let Some(index) = chassis.byte(offset) {
@@ -77,7 +75,6 @@ fn write_smbios(smbios: &Smbios, out: &mut Out) {
         }
     }
     out.source("native");
-    // C# parity: ChassisInfo.cs:23-37. A manufacturer is required; other empty fields are omitted.
     if fields[0].is_empty() {
         out.text("Chassis information not available.");
         return;
@@ -127,7 +124,7 @@ fn chassis_sku(chassis: &Structure) -> Option<&str> {
 }
 
 fn decode_chassis_type(value: u8) -> String {
-    // C# parity: FirmwareTable.cs:273-305. Mask the lock bit; leave the table's gaps unmapped.
+    // Mask the SMBIOS chassis lock bit before decoding the type; leave reserved values unmapped.
     let value = value & 0x7f;
     let name = match value {
         1 => "Other",

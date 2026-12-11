@@ -13,7 +13,6 @@ pub(super) fn nonempty(value: &str) -> &str {
 
 /// Writes the legacy disk tree and marks its identifier values.
 pub(super) fn render_disks(out: &mut Out, disks: &[DiskInfo]) {
-    // C# parity: Hardware/DiskDriveInfo.cs:40-120 (50 dashes, tree, field order).
     out.text("Device ID").text(&"-".repeat(50));
     for (i, disk) in disks.iter().enumerate() {
         if i != 0 {
@@ -61,8 +60,6 @@ pub(super) fn render_disks(out: &mut Out, disks: &[DiskInfo]) {
                 out.id_value(value);
             }
         }
-        // AD-03 errors follow the intact tree; failures do not change C#'s
-        // successful field values or its last-detail/Firmware tree connectors.
         for failure in &disk.failures {
             out.text(failure);
         }
@@ -276,8 +273,7 @@ fn hex_identity(value: &str) -> Option<String> {
 
 /// Formats a unique ID using the legacy GUID or UTF-16 byte conversion.
 pub(super) fn convert_unique_id_to_hex(id: &str) -> String {
-    // C# parity: Hardware/DiskDriveInfo.cs:294-327. GUIDs use ToByteArray mixed
-    // endian; other strings truncate each UTF-16 unit, not Unicode scalar/UTF-8.
+    // Encode GUIDs in mixed-endian byte layout; for non-GUIDs keep the low byte of each UTF-16 code unit.
     let bytes = guid_bytes(trim_net(id))
         .map(Vec::from)
         .unwrap_or_else(|| id.encode_utf16().map(|unit| unit as u8).collect());
@@ -347,8 +343,7 @@ fn guid_hex(text: &str) -> Option<u32> {
 }
 
 fn guid_x(text: &str) -> Option<[u8; 16]> {
-    // C# parity: Hardware/DiskDriveInfo.cs:302 (Guid.TryParse, including X's
-    // whitespace, 32-bit short-field truncation and redundant hexadecimal prefix).
+    // Accept GUID X-format whitespace, 32-bit short-field truncation, and a redundant hexadecimal prefix.
     let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let inner = compact.strip_prefix('{')?.strip_suffix("}}")?;
     let (head, tail) = inner.split_once(",{")?;

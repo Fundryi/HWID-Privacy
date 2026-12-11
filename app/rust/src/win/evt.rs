@@ -97,7 +97,6 @@ pub fn enumerate_channels(cancel: &Cancel) -> Result<Channels> {
         names: Vec::new(),
         failure: None,
     };
-    // C# parity: EventLogApi.cs:184 (initial channel path buffer).
     let mut buffer = vec![0_u16; 512];
     while !cancel.is_cancelled() {
         let mut used = 0;
@@ -110,7 +109,6 @@ pub fn enumerate_channels(cancel: &Cancel) -> Result<Channels> {
             }
             if error.code == 122 && used > 0 && used <= 32768 {
                 buffer.resize(used as usize, 0);
-                // C# parity: EventLogApi.cs:200-209 (resize and retry once).
                 // SAFETY: The resized writable slice and live handle match the advertised capacity.
                 if unsafe { EvtNextChannelPath(handle.0, Some(&mut buffer), &mut used) }.is_err() {
                     channels.failure = Some(Error::last("EvtNextChannelPath"));
@@ -243,7 +241,6 @@ pub fn user_name() -> Result<String> {
     Ok(wide::from_wide(&buffer))
 }
 
-/// Creates the empty temporary file used by the C# export-and-clear fallback.
 pub fn temporary_file() -> Result<PathBuf> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use windows::Win32::Storage::FileSystem::GetTempFileNameW;
