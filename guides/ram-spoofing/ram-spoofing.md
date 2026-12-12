@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **TL;DR:** RAM modules store a serial number in SPD non-volatile memory. Modules that ship with null serials need no write; otherwise an external programmer can edit the SPD identity fields.
-> Who reads it: firmware builds an SMBIOS Type 17 structure from SPD; Windows exposes it through `Win32_PhysicalMemory`. Fingerprinting stacks read that view.
+> Who reads it: firmware builds an SMBIOS Type 17 structure from SPD; Windows exposes it through `Win32_PhysicalMemory`. Fingerprinting stacks read that view. FACEIT's client hardware report includes memory modules. **[S]** ([field list](../getting-started/getting-started.md#faceit-client-hardware-report))
 > **Status:** field layouts, CRC coverage, and protection model verified against JEDEC, DMTF, and vendor sources **[A]**. The write and recovery procedures have not been tested by this project. **[S]**
 > **Risk:** a bad SPD write can prevent a module from completing memory initialization.
 

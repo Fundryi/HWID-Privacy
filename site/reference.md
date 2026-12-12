@@ -30,6 +30,7 @@ Use this index when you already know what you need. Each link opens the relevant
 - [Controller storage: eFuse, EEPROM or flash](/guides/mac-spoofing/mac-spoofing.html#controller-storage-efuse-eeprom-or-flash)
 - [fTPM evidence ledger](/guides/resets/ftpm-reset-tutorial.html#evidence-ledger)
 - [Reported anti-cheat status and its evidence](/guides/getting-started/getting-started.html#reported-anti-cheat-status)
+- [FACEIT client hardware report: fields and coverage](/guides/getting-started/getting-started.html#faceit-client-hardware-report)
 
 ## Understand the measurements
 

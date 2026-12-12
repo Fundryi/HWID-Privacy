@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **TL;DR:** Rotates the AMD fTPM endorsement identity by cycling BIOS versions that carry an fTPM firmware (TPM-B) change. Intel Z890 currently has no verified user-accessible rotation.
-> Who reads it: Windows attestation, BitLocker, and any relying party that validates the EK certificate chain.
+> Who reads it: Windows attestation, BitLocker, and any relying party that validates the EK certificate chain. FACEIT's client hardware report includes an EK SHA-256. **[S]** ([field list](../getting-started/getting-started.md#faceit-client-hardware-report))
 > **Status:** identity change confirmed on the boards listed below **[C]**. Certificate validity after rotation is untested in public.
 > This guide changes TPM state. Read all of it before you touch anything.
 > If you use BitLocker or any drive encryption, suspend it or save your recovery key first. A TPM reset can lock you out of your drives.

@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **TL;DR:** The TPM carries its own endorsement identity (EK, EK certificate) that survives Windows reinstalls and TPM clears. This guide explains what that identity is, what changes it, and what does not.
-> Who reads it: Windows, BitLocker, and any attestation-based check that validates the EK certificate chain.
+> Who reads it: Windows, BitLocker, and any attestation-based check that validates the EK certificate chain. FACEIT's client hardware report includes an EK SHA-256. **[S]** ([field list](../getting-started/getting-started.md#faceit-client-hardware-report))
 > **Status:** identity model verified against TCG and Microsoft sources **[A]**. The fTPM flash-button method was tested on one MSI Z790 board **[C]**.
 > **Warning**: dTPM support is product-specific. A faulty dTPM can fail attestation; FACEIT documents this and suggests fTPM as the fix. **[A]** Call of Duty's TPM requirements explicitly list systems with a discrete TPM chip as supported. **[A]** Blanket "dTPM is flagged" rules (e.g., 🍊) are community reports, not vendor statements. **[S]**
 > **Current recommendation**: use **fTPM** for 🍊/🍒.

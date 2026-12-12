@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **TL;DR:** Changes the SMBIOS serials and UUID that Windows, fingerprinting tools, and anti-cheats read from the board. The board keeps working; the identifiers change.
-> Who reads it: Windows (`Win32_BaseBoard`, `Win32_ComputerSystemProduct`, `Win32_SystemEnclosure`), any SMBIOS-reading tool, and anti-cheats.
+> Who reads it: Windows (`Win32_BaseBoard`, `Win32_ComputerSystemProduct`, `Win32_SystemEnclosure`), any SMBIOS-reading tool, and anti-cheats. FACEIT's client hardware report includes the system and baseboard serials and the system UUID. **[S]** ([field list](../getting-started/getting-started.md#faceit-client-hardware-report))
 > **Status:** the workflow below was run by the project owner on real hardware **[C]** as a report of the owner's procedure. It has not been independently repeated. Compatibility of the bundled utility and each write command with any other board or firmware remains **[S]**.
 > **Risk:** firmware writes can brick the board. Recovery preparation is mandatory.
 

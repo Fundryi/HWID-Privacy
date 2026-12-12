@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **TL;DR:** Rewrites the controller-reported model, serial, and firmware of a supported SSD. The physical drive keeps working; the identifiers Windows, fingerprinting tools, and anti-cheats read change.
-> Who reads it: Windows (`Win32_DiskDrive`, storage IOCTLs), any fingerprinting stack that enumerates disks, and anti-cheats that log drive identity.
+> Who reads it: Windows (`Win32_DiskDrive`, storage IOCTLs), any fingerprinting stack that enumerates disks, and anti-cheats that log drive identity. FACEIT's client hardware report includes disk identities. **[S]** ([field list](../getting-started/getting-started.md#faceit-client-hardware-report))
 > **Status:** the MAP1202 and YANSEN / KingSpec procedures were tested by the project owner on real hardware **[C]**. The SM2263XT and USB-bridge procedures are untested **[S]**.
 > **Risk:** a mass-production tool can brick the drive or wipe it. Back up first.
 > Changing serials and clearing SMART data voids the warranty on these drives.

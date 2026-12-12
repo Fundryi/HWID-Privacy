@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **TL;DR:** Changes the MAC address your network presents. A Windows `NetworkAddress` override is software-only and reversible; writing the controller's EEPROM, flash, OTP, or eFuse is permanent.
-> Who reads it: the local network, DHCP servers, any fingerprinting stack that enumerates adapters, and anti-cheats that log NIC identity.
+> Who reads it: the local network, DHCP servers, any fingerprinting stack that enumerates adapters, and anti-cheats that log NIC identity. FACEIT's client hardware report includes network adapters. **[S]** ([field list](../getting-started/getting-started.md#faceit-client-hardware-report))
 > **Recommended:** a Realtek RTL8159 USB 10GbE adapter (tested: Lekuo DR59R11) with this project's [realtek-usb-flasher](#realtek-rtl8159-10gbe-lekuo-dr59r11-recommended). One exe, no driver install, changes the MAC and the USB serial. The same exe also handles an [RTL8156BG USB 2.5GbE adapter](#realtek-rtl8156bg-25gbe).
 > **Status:** realtek-usb-flasher on the RTL8159 and the RTL8156BG (including a write by the app itself on each), and the ConnectX-3 procedure were tested on real hardware **[C]**. The Intel, Realtek onboard, and ASIX procedures are community-tested or untested **[S]** unless marked.
 > **Risk:** an eFuse or OTP write is one-time. A wrong write can break the adapter.

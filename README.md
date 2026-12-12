@@ -145,6 +145,7 @@ No verified persistent-change method for current cards. Both vendors document a 
 - **NVIDIA**: UUID accessible via `nvidia-smi`.
   - **No stable public spoofing guide** is widely known. Advanced driver-level hooking may exist, but it's risky and can be flagged.
   - NVIDIA defines the GPU UUID as globally unique and immutable. It also exposes a 64-bit per-device ID (PDI) and, on supported products, a board serial. **[A]** ([nvidia-smi documentation](https://docs.nvidia.com/deploy/nvidia-smi/index.html))
+  - FACEIT's client hardware report includes NVIDIA GPU UUIDs. **[S]** ([field list](guides/getting-started/getting-started.md#faceit-client-hardware-report))
 - **AMD**: The Linux AMDGPU driver exposes a persistent `unique_id` on supported GFX9+ GPUs. AMD SMI exposes `amdsmi_get_gpu_device_uuid()` and an ASIC serial, and ROCm SMI has `--showuniqueid`. Support depends on the device and platform; unsupported cards return N/A. **[A]** ([AMDGPU docs](https://docs.kernel.org/gpu/amdgpu/driver-misc.html), [AMD SMI header](https://github.com/ROCm/amdsmi/blob/amd-mainline/include/amd_smi/amdsmi.h))
 
 <details><summary>Older info (outdated)</summary>

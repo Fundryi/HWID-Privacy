@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **TL;DR:** Places a router you control between your PC and the primary network, so your PC's ARP table shows the isolation router's MAC as gateway instead of your home router's. Also changes the SSID/BSSID your Wi-Fi reports and the DHCP lease you get.
-> Who reads it: the local network, DHCP servers, and any fingerprinting stack that records gateway MAC, SSID, or BSSID.
+> Who reads it: the local network, DHCP servers, and any fingerprinting stack that records gateway MAC, SSID, or BSSID. FACEIT's client hardware report includes the ARP neighbor MACs. **[S]** ([field list](../getting-started/getting-started.md#faceit-client-hardware-report))
 > **Status:** procedures follow cited standards and vendor documentation **[A]**. Not tested on every router model or firmware build.
 > **Risk:** low if you stay in Router/WISP mode and keep a configuration backup plus physical reset access. Use only equipment and networks that you own or administer.
 

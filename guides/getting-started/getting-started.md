@@ -100,6 +100,7 @@ Persistence describes where a value lives. It does not describe who can see it o
 | Windows registry and setup state | MachineGuid, hardware-profile GUID, install date, machine SID, SQM machine ID, Windows Update client ID, DHCPv6 DUID, BCD object GUIDs, network interface and profile GUIDs, current MAC override | Belongs to the Windows installation or driver configuration. Do not assume that reinstalling or editing one value changes any underlying hardware identity. |
 | File system and partitioning | Volume serial, GPT disk/partition GUIDs | Formatting or repartitioning can change these without changing the drive's manufacturer serial. |
 | Network runtime | ARP entries, addresses learned from a gateway, DHCP state | Changes as interfaces and neighbors change. It is not a permanent hardware inventory. |
+| Names and accounts on the PC | Computer name, Windows user name, Steam account IDs | A clean install sets the names again from what you choose at setup. Signing in to the same Steam accounts brings their IDs back. FACEIT's client report includes all three. **[S]** See [FACEIT client hardware report](#faceit-client-hardware-report). |
 
 A Windows MAC override illustrates the distinction. NDIS can read a software-configurable `NetworkAddress` from the registry, while the adapter still has a permanent address. **[A]** [Microsoft NdisReadNetworkAddress](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ndis/nf-ndis-ndisreadnetworkaddress)
 
@@ -262,6 +263,7 @@ A clean install removes personal files, apps, settings, and manufacturer customi
 - Install only official device drivers required for the baseline.
 - Apply Windows security updates, then reboot.
 - Run HWIDChecker and save the clean after snapshot before restoring personal accounts, Windows Backup, cloud sync, or old peripherals.
+- Start anti-cheat clients only after the after snapshot, once every change is final. FACEIT's service sends its hardware report before any login, including the Windows user name and the Steam account IDs found on the PC. **[S]** See [FACEIT client hardware report](#faceit-client-hardware-report).
 - Reconnect one device at a time. Rescan after each connection when you need to attribute a new serial or PnP instance.
 - Re-enable security features that were temporarily changed, when the exact hardware guide and recovery state say it is safe. Confirm BitLocker protection is in the intended state.
 
@@ -295,7 +297,7 @@ This table separates what each vendor states from what the community reports. Ev
 | EAC / Rust | No Rust vendor field formula. A 2026 ban on a freshly reinstalled used PC is reported **[S]** | TPM 2.0 + Secure Boot on Secure servers, expanding in October 2026, not global yet **[A]** | Same Epic categories **[A]** | Same Rust/EOS sample **[C]**. RAID 0 physical-serial claim: no confirmation found | Yes, at the EAC tool level **[A]** |
 | BattlEye | Game- or publisher-specific, not universal **[A]** | No product-wide requirement found | Hardware identifiers including serial numbers, IP and account, processes, drivers, executable code **[A]** | CPUID, SMBIOS, disk, MAC, GPU lists **[S]** | Yes. Collects processes, drivers, and executable code **[A]** |
 | Vanguard / VALORANT | Yes. VAN 152 is a hardware-ID ban **[A]** | May require TPM 2.0, Secure Boot, IOMMU, VBS/HVCI by configuration. Pre-Check baseline: Windows 11 25H2 + TPM 2.0 + Secure Boot + IOMMU + VBS + HVCI **[A]** | Unique device IDs, manufacturer, model, specifications **[A]** | Disk, SMBIOS, TPM, MachineGuid, GPT, EDID, UEFI **[S]** | Yes. Validates memory and system state **[A]** |
-| FACEIT / CS2 | Hardware/device IDs used for ban-evasion and multi-account review **[A]** | TPM 2.0 for all players since 2025-11-25, with Secure Boot. IOMMU/VBS for about 60% of players and all above 3,000 Elo, still expanding **[A]** | Device-identifying information, processes, boot-chain and memory integrity **[A]** | No artifact-backed field list found | Yes. Bans cheat loaders, drivers, bypass attempts, and VMs **[A]** |
+| FACEIT / CS2 | Hardware/device IDs used for ban-evasion and multi-account review **[A]** | TPM 2.0 for all players since 2025-11-25, with Secure Boot. IOMMU/VBS for about 60% of players and all above 3,000 Elo, still expanding **[A]** | Device-identifying information, processes, boot-chain and memory integrity **[A]** | Client hardware report: SMBIOS system and baseboard IDs, disks, network adapters, ARP neighbor MACs, RAM modules, TPM EK hash, NVIDIA GPU UUIDs, computer name, Windows user name, Steam account IDs. Sent before any login **[S]** ([fields](#faceit-client-hardware-report)) | Yes. Bans cheat loaders, drivers, bypass attempts, and VMs **[A]** |
 | RICOCHET / Black Ops 7, Warzone | Yes. Cross-title hardware bans **[A]** | TPM 2.0 + Secure Boot + Microsoft Azure Attestation. Failed checks reduce playlists **[A]** | Hardware/software information and identifying device/process information, no field list **[A]** | Motherboard, CPU, GPU, disk, MAC, TPM claims **[S]** | Yes. The September 2026 post targets spoofers and evasion tools **[A]** |
 | ACE / Delta Force | Yes. Hardware bans are an opt-in option for game developers **[A]** | Delta Force: TPM 2.0 + Secure Boot **[A]** | MAC and NIC metadata, disk serial/model/firmware/GUID, MBR/GPT hash, display, OS, RAM, CPU, system hashes. The game developer picks the optional fields **[A]** | The vendor list is already more precise. Per-title use varies | Yes. Driver signatures, suspicious DLL/SYS paths, processes, registry, file traces **[A]** |
 | EA Javelin / Battlefield 6 | No device-ban statement found. EA reports account bans | Secure Boot required. Strict TPM 2.0 since 2026-08-31 **[A]** | Hardware identifiers, machine-component fingerprint/hash, peripheral hardware **[A]** | No artifact-backed field list found | Yes. Prohibited software/hardware, vulnerable drivers, spoofed compliance **[A]** |
@@ -321,6 +323,33 @@ These statuses are community-reported. This project has not verified them. Every
 
 </details>
 
+### FACEIT client hardware report
+
+A community reverse-engineering write-up lists the hardware report the FACEIT anti-cheat service sends to FACEIT. The service sends it with every update check once it runs and connects to the FACEIT client, before any login. **[S]** ([k0mkc, 2026-12-11](https://k0mkc.hatenablog.com/entry/2026/12/11/160416))
+
+> [!WARNING]
+> This is one message from the user-mode service. The kernel driver and other messages can read more. A value missing from this list, such as MachineGuid, volume serials, GPT GUIDs, or monitor EDID, is not proof that FACEIT ignores it.
+
+<details><summary>Reported fields and where this project covers them</summary>
+
+| Reported fields | HWIDChecker section | Change route |
+|---|---|---|
+| System serial, UUID, manufacturer, and product; baseboard serial, manufacturer, and product | (SM)BIOS, MOTHERBOARD | [Motherboard](../motherboard-spoofing/motherboard-spoofing.md) |
+| Disk identities | DISK DRIVES | [SSD](../ssd-spoofing/ssd-spoofing.md) |
+| Network adapters | NETWORK ADAPTERS (NIC's) | [MAC](../mac-spoofing/mac-spoofing.md) |
+| ARP neighbor MACs | ARP INFO/CACHE | [Router and ARP](../arp-spoofing/arp-spoofing.md) |
+| Memory modules | RAM MODULES | [RAM](../ram-spoofing/ram-spoofing.md) |
+| TPM EK SHA-256 | TPM MODULES (FACEIT's EK encoding is unconfirmed, so the two hashes can differ) | [TPM](../tpm-spoofing/tpm-spoofing.md), [fTPM reset](../resets/ftpm-reset-tutorial.md) |
+| NVIDIA GPU UUIDs | GPU INFO | None. No verified method for current cards, see [GPU](../../README.md#4-gpu) |
+| Computer name, Windows user name | SYSTEM INFORMATION; the user name only inside a profile path | Chosen at Windows setup |
+| Steam account IDs on the PC | Not shown | Not covered by these guides |
+| CPU brand, family, model, and stepping; BIOS vendor, version, and date | CPU, (SM)BIOS | Model-level values, not unique to the unit |
+| OS build | Not shown | Windows version and update level, not unique to the unit |
+| Secure Boot enabled and capable, code integrity options, virtualization level, DMA Guard policy and DMA protection, memory encryption and its MSR value | Not shown | Security state, see the requirements column above |
+| UEFI platform module UUID, device list, one unnamed field | Unknown | Content not published |
+
+</details>
+
 ## Sources
 
 - [DMTF SMBIOS Specification 3.10.0](https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.10.0.pdf)
@@ -342,6 +371,7 @@ These statuses are community-reported. This project has not verified them. Every
 - [Riot: Vanguard Pre-Check](https://support.riotgames.com/en-us/riot/performance/vanguard-pre-check)
 - [FACEIT: Windows Security Requirements FAQ](https://support.faceit.com/hc/en-us/articles/23117181142556-Windows-Security-Requirements-FAQ)
 - [FACEIT: Known issues with Anti-Cheat requirements](https://support.faceit.com/hc/en-us/articles/22851956652956-Known-issues-with-Anti-Cheat-Requirements)
+- [k0mkc: FACEIT AC WebSocket protocol analysis (community reversing, 2026-12-11, Japanese)](https://k0mkc.hatenablog.com/entry/2026/12/11/160416)
 - [Call of Duty: RICOCHET, taking on the cheating ecosystem (September 2026)](https://www.callofduty.com/blog/2026/09/ricochet-taking-on-the-cheating-ecosystem)
 - [Activision: Call of Duty security and enforcement policy](https://support.activision.com/uk/en/articles/call-of-duty-security-and-enforcement-policy)
 - [ACE: PC privacy protocol (PDF)](https://down.anticheatexpert.com/docs/ACE-files/wsa/privacy_protocol.pdf)
