@@ -37,7 +37,7 @@ The release script runs `build-dist.ps1`, which runs `check.ps1` and validates t
 
 After successful publication, the release script removes older incremental sessions and abandoned working sessions, preserving each crate configuration's newest completed cache and all compiled dependencies. Cancelled/failed releases and `-DryRun` do not clean caches. Locks, reparse points, and unrecognized files cause cleanup to skip safely; cleanup failure does not undo a published release.
 
-Preview manually with `pwsh -NoProfile -File app/rust/scripts/clean-build-cache.ps1`; add `-Apply` to remove the listed obsolete sessions. This deliberately leaves `deps`, `build`, executables, settings, and private captures alone. It supports the pinned Rust 1.98.0 incremental layout; a toolchain bump requires reviewing the cleanup script. Logical bytes can exceed actual disk savings because Rust hard-links cache files.
+Preview manually with `pwsh -NoProfile -File app/rust/scripts/clean-build-cache.ps1`; add `-Apply` to remove the listed obsolete sessions. This deliberately leaves `deps`, `build`, executables, settings, and private captures alone. It supports the pinned Rust 1.100.1 incremental layout; a toolchain bump requires reviewing the cleanup script. Logical bytes can exceed actual disk savings because Rust hard-links cache files.
 
 ### Roll back
 

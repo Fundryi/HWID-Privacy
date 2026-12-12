@@ -162,7 +162,7 @@ fn bounded<T: Send + 'static>(
 
 fn reserve_io_worker(active: &AtomicUsize) -> bool {
     active
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             (n < IO_JOBS).then(|| n.saturating_add(1))
         })
         .is_ok()

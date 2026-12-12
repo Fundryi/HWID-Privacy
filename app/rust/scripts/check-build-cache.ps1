@@ -35,7 +35,7 @@ function Run-Cleanup([string[]]$Arguments = @()) {
 try {
     $null = New-Item -ItemType Directory -Path (Split-Path $cleanup), $debug -Force
     Copy-Item -LiteralPath $source -Destination $cleanup
-    [IO.File]::WriteAllText((Join-Path $rust 'rust-toolchain.toml'), "[toolchain]`nchannel = `"1.98.0`"`n")
+    [IO.File]::WriteAllText((Join-Path $rust 'rust-toolchain.toml'), "[toolchain]`nchannel = `"1.100.1`"`n")
     $null = & git init --quiet $sandbox
     Assert ($LASTEXITCODE -eq 0) 'Cannot initialize the disposable checkout.'
     foreach ($name in @('.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock')) {

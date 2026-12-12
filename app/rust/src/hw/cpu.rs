@@ -36,8 +36,6 @@ pub fn collect(ctx: &Ctx, out: &mut Out) -> Result<(), win::Error> {
             result.map(|_| ())
         }
     };
-    // x86-64 guarantees CPUID. The pinned Rust 1.98 intrinsics are safe, so the
-    // provider needs neither unsafe nor a second Win32 helper implementation.
     let leaf0 = __cpuid(0);
     // Interpret the maximum CPUID leaf as signed so a high-bit leaf does not pass the basic range check.
     let leaf1 = (leaf0.eax as i32 >= 1).then(|| __cpuid(1));

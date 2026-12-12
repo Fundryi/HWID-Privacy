@@ -34,13 +34,13 @@ function Get-SessionFiles([string]$Path) {
 Push-Location $RustRoot
 try {
     # This parser follows the pinned compiler's internal layout. Re-review on a toolchain bump.
-    # https://github.com/rust-lang/rust/blob/1.98.0/compiler/rustc_incremental/src/persist/fs.rs
-    if ((Get-Content -LiteralPath 'rust-toolchain.toml' -Raw) -notmatch 'channel\s*=\s*"1\.98\.0"') {
-        throw 'Cleanup supports the pinned Rust 1.98.0 layout only.'
+    # https://github.com/rust-lang/rust/blob/1.100.1/compiler/rustc_incremental/src/persist/fs.rs
+    if ((Get-Content -LiteralPath 'rust-toolchain.toml' -Raw) -notmatch 'channel\s*=\s*"1\.100\.1"') {
+        throw 'Cleanup supports the pinned Rust 1.100.1 layout only.'
     }
     $compiler = & rustc --version
-    if ($LASTEXITCODE -ne 0 -or $compiler -cnotmatch '^rustc 1\.98\.0 ') {
-        throw 'Cleanup requires the pinned Rust 1.98.0 compiler.'
+    if ($LASTEXITCODE -ne 0 -or $compiler -cnotmatch '^rustc 1\.100\.1 ') {
+        throw 'Cleanup requires the pinned Rust 1.100.1 compiler.'
     }
     foreach ($name in @('CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET', 'CARGO_BUILD_TARGET_DIR',
         'CARGO_BUILD_BUILD_DIR', 'CARGO_BUILD_DIR')) {
