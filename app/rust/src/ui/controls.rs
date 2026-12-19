@@ -40,7 +40,7 @@ mod compare_header;
 mod link;
 mod table;
 
-pub use link::{LinkSpec, open_url};
+pub use link::{CREDIT_NAME, CREDIT_URL, LinkSpec, credit_link, open_url};
 
 use super::dpi;
 use super::layout::{Kind, Node, Pad, Rect, Size};

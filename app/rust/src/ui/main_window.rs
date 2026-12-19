@@ -2,7 +2,7 @@
 //! loading overlay shown; one worker runs all providers; the sections fill only when all are done
 //! (OPT-4). Each load has an id, so only the newest load's result is applied (F26, AD-41).
 
-use super::controls::{ButtonSpec, Ctl, EditSpec, LabelSpec, LinkSpec};
+use super::controls::{ButtonSpec, Ctl, EditSpec, LabelSpec};
 use super::layout::{Anchor, FlowDir, Kind, Node, Pad, Size, Track};
 use super::msgbox::{self, Buttons, Icon};
 use super::theme::glyph;
@@ -45,8 +45,6 @@ const COMPARE_NOW: u16 = 29;
 const DEEP_INFORMATION: u16 = 31;
 const HEADER_CARD: u16 = 32;
 const CREDIT: u16 = 33;
-const CREDIT_NAME: &str = "Lyntner";
-const CREDIT_URL: &str = "https://github.com/Fundryi";
 const REFRESH: u16 = 20;
 const EXPORT: u16 = 21;
 const CLEAN_DEVICES: u16 = 22;
@@ -1360,14 +1358,11 @@ fn footer() -> Node {
 }
 
 fn credit() -> Node {
-    Node::leaf(
-        CREDIT,
-        Ctl::Link(LinkSpec::new("by ", CREDIT_NAME, CREDIT_URL).baseline_of(theme::BUTTON_FONT)),
-    )
-    .auto_size()
-    .anchor(Anchor(Anchor::TOP.0 | Anchor::BOTTOM.0))
-    .margin(theme::CREDIT_MARGIN)
-    .trailing()
+    Node::leaf(CREDIT, Ctl::Link(super::controls::credit_link()))
+        .auto_size()
+        .anchor(Anchor(Anchor::TOP.0 | Anchor::BOTTOM.0))
+        .margin(theme::CREDIT_MARGIN)
+        .trailing()
 }
 
 fn tree() -> Vec<Node> {

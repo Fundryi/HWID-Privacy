@@ -42,6 +42,14 @@ impl LinkSpec {
     }
 }
 
+pub const CREDIT_NAME: &str = "Lyntner";
+pub const CREDIT_URL: &str = "https://github.com/Fundryi";
+
+/// The main-window credit `by Lyntner`, on the baseline of the footer buttons.
+pub fn credit_link() -> LinkSpec {
+    LinkSpec::new("by ", CREDIT_NAME, CREDIT_URL).baseline_of(theme::BUTTON_FONT)
+}
+
 pub(crate) struct LinkData {
     pub(crate) spec: LinkSpec,
     pub(crate) hover: Cell<bool>,
