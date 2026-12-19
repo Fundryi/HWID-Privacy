@@ -37,7 +37,10 @@
 
 mod clipboard;
 mod compare_header;
+mod link;
 mod table;
+
+pub use link::{LinkSpec, open_url};
 
 use super::dpi;
 use super::layout::{Kind, Node, Pad, Rect, Size};
@@ -367,6 +370,8 @@ pub enum Ctl {
     Spinner,
     /// The app icon (resource 1) at the node's size.
     AppIcon,
+    /// A text run with one link part (`DESIGN.md` 6).
+    Link(LinkSpec),
 }
 
 impl Ctl {
@@ -375,6 +380,7 @@ impl Ctl {
         match self {
             Ctl::Button(b) => b.font,
             Ctl::Label(l) => l.font,
+            Ctl::Link(l) => l.font,
             Ctl::Edit(e) => e.font,
             Ctl::CheckedList(l) => l.font,
             Ctl::Table(_) => theme::CONTENT_FONT,
@@ -396,7 +402,9 @@ impl Ctl {
     pub(crate) fn defaults(&self) -> (Pad, Size) {
         match self {
             Ctl::Button(_) => (theme::DEFAULT_MARGIN, theme::BUTTON_DEFAULT_SIZE),
-            Ctl::Label(_) => (theme::LABEL_DEFAULT_MARGIN, theme::LABEL_DEFAULT_SIZE),
+            Ctl::Label(_) | Ctl::Link(_) => {
+                (theme::LABEL_DEFAULT_MARGIN, theme::LABEL_DEFAULT_SIZE)
+            }
             Ctl::Edit(e) if e.single_line => (
                 theme::DEFAULT_MARGIN,
                 Size {
@@ -1143,6 +1151,7 @@ enum Data {
     Progress(ProgressData),
     Spinner(SpinnerData),
     AppIcon,
+    Link(link::LinkData),
 }
 
 /// Per-control state, owned by the control's subclass (dropped on `WM_NCDESTROY`).
@@ -1219,6 +1228,7 @@ pub(crate) fn create(
         WINDOW_STYLE(0)
     };
     let base = WS_CHILD | WS_CLIPSIBLINGS | vis;
+    let link_text;
     let (class, text, style, ex, data) = match ctl {
         Ctl::Button(b) => (
             WC_BUTTONW,
@@ -1338,6 +1348,16 @@ pub(crate) fn create(
             }),
         ),
         Ctl::AppIcon => (WC_STATICW, "", base, WINDOW_EX_STYLE(0), Data::AppIcon),
+        Ctl::Link(l) => {
+            link_text = l.text();
+            (
+                WC_STATICW,
+                link_text.as_str(),
+                base,
+                WINDOW_EX_STYLE(0),
+                Data::Link(link::LinkData::new(l)),
+            )
+        }
     };
     let text = to_wide(text);
     // SAFETY: Class names are static, the text buffer is NUL-terminated and outlives the call,
@@ -1497,6 +1517,9 @@ impl CtlState {
     fn message(&self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
         use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_SETTEXT};
         let hwnd = self.hwnd;
+        if let Data::Link(link) = &self.data {
+            return self.link_message(link, msg, lparam);
+        }
         match (&self.data, msg) {
             (Data::Button(_), WM_SETFOCUS) => {
                 super::window::focus_changed(hwnd);
@@ -2474,7 +2497,7 @@ impl CtlState {
                 }
                 Some((LRESULT(l.brush.handle().0 as isize), None))
             }
-            (Data::Label(_), WM_CTLCOLORSTATIC) => Some((LRESULT(0), None)),
+            (Data::Label(_) | Data::Link(_), WM_CTLCOLORSTATIC) => Some((LRESULT(0), None)),
             (Data::Button(_), WM_COMMAND_ID) => {
                 let code = (wparam.0 >> 16) as u32;
                 // Treat `BN_DBLCLK` as a second click for owner-drawn buttons; it arrives instead of the
@@ -2686,6 +2709,7 @@ pub(crate) fn measure(
                 h: required.h + padding.vertical(),
             }
         }
+        Ctl::Link(l) => link::measure(l, font, padding),
         _ => min,
     }
 }

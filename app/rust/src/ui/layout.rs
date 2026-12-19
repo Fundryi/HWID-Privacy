@@ -300,6 +300,10 @@ pub struct Node {
     pub visible: bool,
     /// `AutoScroll` (vertical only).
     pub scroll: bool,
+    /// Flow child placed at the far end of the first row only when the whole flow fits in that
+    /// row with room for it; otherwise it gets empty bounds. It never wraps, sizes or moves
+    /// its siblings.
+    pub trailing: bool,
     /// Live: bounds relative to the parent container's client area (device pixels).
     pub bounds: Rect,
     /// Live: vertical scroll position of a scroll container.
@@ -347,6 +351,7 @@ impl Node {
             card_radius: None,
             visible: true,
             scroll: false,
+            trailing: false,
             bounds: Rect::default(),
             scroll_pos: 0,
             content_height: 0,
@@ -500,6 +505,11 @@ impl Node {
     }
 
     /// Sets `Visible`.
+    pub fn trailing(mut self) -> Self {
+        self.trailing = true;
+        self
+    }
+
     pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
         self
@@ -987,7 +997,7 @@ fn flow_row(
     let mut laid_out = 0;
     let mut brk = start;
     for (i, child) in children.iter().enumerate().skip(start) {
-        if !child.visible {
+        if !child.visible || child.trailing {
             brk = i + 1;
             continue;
         }
@@ -1056,6 +1066,8 @@ fn flow_calculate(node: &mut Node, display: Rect, measure: &mut Measure<'_>) {
     let mut layout = Size::default();
     let mut i = 0;
     let count = node.children().len();
+    let mut first: Option<Rect> = None;
+    let mut rows = 0;
     while i < count {
         let measure_bounds = Rect {
             x: row_display.x,
@@ -1079,12 +1091,64 @@ fn flow_calculate(node: &mut Node, display: Rect, measure: &mut Measure<'_>) {
             row_bounds,
             measure,
         );
+        if row_size.h > 0 {
+            first.get_or_insert(row_bounds);
+            rows += 1;
+        }
         layout.w = layout.w.max(row_size.w);
         layout.h += row_size.h;
         if brk == i {
             break;
         }
         i = brk;
+    }
+    flow_place_trailing(
+        node,
+        dir,
+        container_display,
+        first.filter(|_| rows == 1),
+        measure,
+    );
+}
+
+fn flow_place_trailing(
+    node: &mut Node,
+    dir: FlowDir,
+    container: Rect,
+    row: Option<Rect>,
+    measure: &mut Measure<'_>,
+) {
+    let mut end = container.right();
+    for child in node.children_mut().iter_mut().rev() {
+        if !child.visible || !child.trailing {
+            continue;
+        }
+        let el = flow_el(child, false);
+        let placed = row.filter(|_| dir == FlowDir::LeftToRight).and_then(|row| {
+            let pref = flow_pref(child, &el, false, row, Size::default(), false, measure);
+            let w = pref.w + el.margin.horizontal();
+            let x = end - w;
+            (x >= row.right()).then(|| {
+                let cell = Rect {
+                    x,
+                    y: row.y,
+                    w,
+                    h: row.h,
+                }
+                .deflate(el.margin);
+                align_and_stretch(pref, cell, el.anchor)
+            })
+        });
+        let r = placed.unwrap_or(Rect {
+            x: container.x,
+            y: container.y,
+            w: 0,
+            h: 0,
+        });
+        if placed.is_some() {
+            end = r.x - el.margin.l;
+        }
+        arrange(child, r, measure);
     }
 }
 
@@ -1102,7 +1166,7 @@ fn flow_place_row(
     let mut x = row.x;
     let mut row_size = Size::default();
     for (i, child) in children.iter_mut().enumerate().take(end).skip(start) {
-        if !child.visible {
+        if !child.visible || child.trailing {
             continue;
         }
         let el = flow_el(child, vertical);

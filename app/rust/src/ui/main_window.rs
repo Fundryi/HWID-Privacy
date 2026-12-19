@@ -2,7 +2,7 @@
 //! loading overlay shown; one worker runs all providers; the sections fill only when all are done
 //! (OPT-4). Each load has an id, so only the newest load's result is applied (F26, AD-41).
 
-use super::controls::{ButtonSpec, Ctl, EditSpec, LabelSpec};
+use super::controls::{ButtonSpec, Ctl, EditSpec, LabelSpec, LinkSpec};
 use super::layout::{Anchor, FlowDir, Kind, Node, Pad, Size, Track};
 use super::msgbox::{self, Buttons, Icon};
 use super::theme::glyph;
@@ -44,6 +44,9 @@ const COMPARE_EXPORTS: u16 = 27;
 const COMPARE_NOW: u16 = 29;
 const DEEP_INFORMATION: u16 = 31;
 const HEADER_CARD: u16 = 32;
+const CREDIT: u16 = 33;
+const CREDIT_NAME: &str = "Lyntner";
+const CREDIT_URL: &str = "https://github.com/Fundryi";
 const REFRESH: u16 = 20;
 const EXPORT: u16 = 21;
 const CLEAN_DEVICES: u16 = 22;
@@ -1343,6 +1346,7 @@ fn footer() -> Node {
                 .padding(theme::SHARED_BUTTON_PADDING)
                 .margin(theme::FOOTER_BUTTON_MARGIN)
         })
+        .chain(std::iter::once(credit()))
         .collect();
     Node::flow(FlowDir::LeftToRight, true, buttons)
         .id(FOOTER)
@@ -1353,6 +1357,17 @@ fn footer() -> Node {
         .back(theme::BUTTON_PANEL_BACKGROUND)
         .cell(0, 1)
         .span(2)
+}
+
+fn credit() -> Node {
+    Node::leaf(
+        CREDIT,
+        Ctl::Link(LinkSpec::new("by ", CREDIT_NAME, CREDIT_URL).baseline_of(theme::BUTTON_FONT)),
+    )
+    .auto_size()
+    .anchor(Anchor(Anchor::TOP.0 | Anchor::BOTTOM.0))
+    .margin(theme::CREDIT_MARGIN)
+    .trailing()
 }
 
 fn tree() -> Vec<Node> {
@@ -2900,6 +2915,104 @@ Layout passes on the real main window: {resize_passes} per resize, {dpi_passes} 
         println!(
             "RESULT find: scope off, global count, cross-section Next/Previous, F3/Shift+F3, wrap, manual section, close/reopen, empty/no matches, mask, reload and minimum layout at 96/144/192 DPI passed"
         );
+    }
+
+    #[test]
+    #[ignore = "opens the main window; read-only hardware collection and private credit screenshots"]
+    fn credit_shots() {
+        use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+        use windows::Win32::UI::WindowsAndMessaging::WM_MOUSEMOVE;
+        const OUT: &str = r"D:\GIT\HWID-Privacy\app\rust\golden\credit";
+        let out = std::env::var("CREDIT_SHOTS").unwrap_or_else(|_| OUT.to_owned());
+        std::fs::create_dir_all(&out).unwrap();
+        assert!(dpi::set_per_monitor_v2_for_tests());
+        assert!(activate_comctl6_in(&out));
+        let (spec, nodes, handler) = parts();
+        let form = Form::create(HWND::default(), spec, nodes, handler).unwrap();
+        form.show();
+        form.set_timer(TICK, 20);
+        if form.dpi() != 96 {
+            dpi_change(&form, 96);
+        }
+        let report = |name: &str| {
+            let (credit, last) = (bounds(&form, CREDIT), bounds(&form, OLD_VIEW));
+            let footer = bounds(&form, FOOTER);
+            println!(
+                "{name}: dpi {} client {:?} footer {footer:?} old view {last:?} credit {credit:?}",
+                form.dpi(),
+                form.client_size()
+            );
+            if credit.w > 0 {
+                assert!(
+                    credit.x >= last.right() + 16,
+                    "{name}: credit keeps its gap"
+                );
+                assert_eq!(credit.y, last.y, "{name}: credit on the button row");
+                assert_eq!(credit.h, last.h, "{name}: credit as tall as the buttons");
+            }
+            shot_dir(form.hwnd(), &out, name);
+        };
+        pump_for(30);
+        if loading(&form) {
+            report("main-96-loading");
+        }
+        pump_while(Duration::from_secs(150), || loading(&form));
+        assert!(!loading(&form));
+        form.click(MASK_IDS);
+        assert!(form.is_checked(MASK_IDS));
+        pump_for(200);
+        report("main-96-loaded-masked");
+        let credit = form.control(CREDIT).unwrap();
+        shot_dir(credit, &out, "credit-rest");
+        let link_end = rect_of(credit, true).right - 3;
+        // SAFETY: Synchronous message to our own control; no real pointer moves.
+        unsafe {
+            SendMessageW(
+                credit,
+                WM_MOUSEMOVE,
+                Some(WPARAM(0)),
+                Some(LPARAM(
+                    ((rect_of(credit, true).bottom / 2) << 16 | link_end) as isize,
+                )),
+            );
+        }
+        // SAFETY: Synchronous repaint of our own control, before the queued mouse leave runs.
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::UpdateWindow(credit);
+        }
+        report("main-96-hover");
+        shot_dir(credit, &out, "credit-hover");
+        // SAFETY: Synchronous message to our own control.
+        unsafe {
+            SendMessageW(credit, WM_MOUSELEAVE, Some(WPARAM(0)), Some(LPARAM(0)));
+        }
+        form.set_text(UPDATES, update_progress::UPDATE_AVAILABLE_TEXT);
+        pump_for(200);
+        report("main-96-update-available");
+        form.set_text(UPDATES, update_progress::UPDATES_TEXT);
+        // SAFETY: Resizes our own window below its minimum; WM_GETMINMAXINFO clamps it.
+        unsafe {
+            let _ = SetWindowPos(form.hwnd(), None, 0, 0, 100, 100, SWP_NOMOVE | SWP_NOZORDER);
+        }
+        pump_for(300);
+        report("main-96-minimum");
+        // SAFETY: Widens our own window to the narrowest width that keeps one footer row.
+        unsafe {
+            let _ = SetWindowPos(
+                form.hwnd(),
+                None,
+                0,
+                0,
+                1000,
+                800,
+                SWP_NOMOVE | SWP_NOZORDER,
+            );
+        }
+        pump_for(300);
+        report("main-96-narrow");
+        form.close();
+        pump_for(300);
+        bmps_to_png_in(&out);
     }
 
     #[test]

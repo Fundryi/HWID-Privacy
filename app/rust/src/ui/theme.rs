@@ -613,6 +613,11 @@ pub const FOOTER_BUTTON_MIN: Size = size(120, 34);
 pub const FOOTER_BUTTON_MARGIN: Pad = pad(0, FOOTER_ROW_GAP, 8, 0);
 /// Gap between wrapped footer rows.
 pub const FOOTER_ROW_GAP: i32 = 8;
+/// The main window credit: at least 16 px after the last footer button, ends on the content
+/// margin, top margin of the footer buttons so it shares their height.
+pub const CREDIT_MARGIN: Pad = pad(16, FOOTER_ROW_GAP, 0, 0);
+/// Link underline: its 1 device px line sits this far below the baseline.
+pub const LINK_UNDERLINE_OFFSET: i32 = 2;
 /// Parent-painted inner padding on all four sides of every well and checked list.
 pub const EDIT_INNER_MARGIN: i32 = 10;
 /// Loading indicator diameter.
